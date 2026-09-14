@@ -163,7 +163,7 @@ add_executable(${exe_name}
 if (UNIX)
 	# GCC8 needs an extra lib for <filesystem>.
 	# This is not needed with GCC9 or higher.
-	set(extra_libs -lstdc++fs ${Backtrace_LIBRARIES})
+	set(extra_libs -lstdc++fs dl ${Backtrace_LIBRARIES})
 endif()
 
 add_dependencies(${exe_name} Assets)

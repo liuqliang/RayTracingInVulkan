@@ -21,6 +21,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <dlfcn.h>
 #include <iostream>
 #include <numeric>
 #include <vector>
@@ -244,6 +246,29 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
 	callableShaderBindingTable.size = shaderBindingTable_->CallableSize();
 
 	// Execute ray tracing shaders.
+	const char* mixedManifest = std::getenv("VULKAN_SIM_WORKLOAD_MANIFEST");
+	if (mixedManifest != nullptr && mixedManifest[0] != '\0')
+	{
+		// This is a bounded same-process feasibility probe, not a compute
+		// launch.  The actual CUDA/PTX adapter will use this shared library.
+		void* simulatorLibrary = dlopen("libcudart.so", RTLD_NOW | RTLD_NOLOAD);
+		using IdentityProbe = bool (*)(void**, void**, void**);
+		IdentityProbe probe = simulatorLibrary == nullptr ? nullptr :
+			reinterpret_cast<IdentityProbe>(dlsym(simulatorLibrary,
+				"gpgpusim_mixed_workload_identity"));
+		void* context = nullptr;
+		void* gpu = nullptr;
+		void* manager = nullptr;
+		if (probe == nullptr || !probe(&context, &gpu, &manager))
+		{
+			std::fprintf(stderr, "GPGPU-Sim MIXED_KERNEL_INSTANCE_FAULT "
+				"fault=host_simulator_bridge_unavailable\n");
+			std::abort();
+		}
+		std::printf("GPGPU-Sim MIXED_KERNEL_INSTANCE origin=host "
+			"context=%p gpu=%p manager=%p\n", context, gpu, manager);
+		dlclose(simulatorLibrary);
+	}
 	printf("RTV: Trace ray...\n");
 	deviceProcedures_->vkCmdTraceRaysKHR(commandBuffer,
 		&raygenShaderBindingTable, &missShaderBindingTable, &hitShaderBindingTable, &callableShaderBindingTable,
