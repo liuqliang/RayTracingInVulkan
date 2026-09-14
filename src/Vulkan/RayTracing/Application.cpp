@@ -71,6 +71,22 @@ Application::Application(const WindowConfig& windowConfig, const VkPresentModeKH
 
 Application::~Application()
 {
+	if (const char* manifest = std::getenv("VULKAN_SIM_WORKLOAD_MANIFEST");
+		manifest != nullptr && manifest[0] != '\0')
+	{
+		void* simulatorLibrary = dlopen("libcudart.so", RTLD_NOW | RTLD_NOLOAD);
+		using Finalize = bool (*)();
+		Finalize finalize = simulatorLibrary == nullptr ? nullptr :
+			reinterpret_cast<Finalize>(dlsym(simulatorLibrary,
+				"gpgpusim_mixed_workload_finalize"));
+		if (finalize == nullptr || !finalize())
+		{
+			std::fprintf(stderr, "GPGPU-Sim MIXED_KERNEL_TASK_FAULT "
+				"fault=workload_finalization_failed\n");
+			std::abort();
+		}
+		dlclose(simulatorLibrary);
+	}
 	Application::DeleteSwapChain();
 	DeleteAccelerationStructures();
 
@@ -267,6 +283,15 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
 		}
 		std::printf("GPGPU-Sim MIXED_KERNEL_INSTANCE origin=host "
 			"context=%p gpu=%p manager=%p\n", context, gpu, manager);
+		using Prepare = bool (*)(const char*);
+		Prepare prepare = reinterpret_cast<Prepare>(dlsym(simulatorLibrary,
+			"gpgpusim_mixed_compute_prepare"));
+		if (prepare == nullptr || !prepare(mixedManifest))
+		{
+			std::fprintf(stderr, "GPGPU-Sim MIXED_KERNEL_TASK_FAULT "
+				"fault=compute_frontend_prepare_failed\n");
+			std::abort();
+		}
 		dlclose(simulatorLibrary);
 	}
 	printf("RTV: Trace ray...\n");
