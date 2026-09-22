@@ -394,6 +394,20 @@ RayTracingPipeline::RayTracingPipeline(
 			missShaderPath = "../assets/shaders/TraceCohortProbe.rmiss.spv";
 			proceduralClosestHitPath = "../assets/shaders/TraceCohortProbe.rchit.spv";
 			break;
+		case CohortProbeMultiTraceAFirstShaderType:
+			printf("RTV: Using native multi-TraceRay cohort probe (group A branch first).\n");
+			rayGenShader = new ShaderModule(device, "../assets/shaders/TraceCohortProbeMultiTraceAFirst.rgen.spv");
+			closestHitShader = new ShaderModule(device, "../assets/shaders/TraceCohortProbe.rchit.spv");
+			missShaderPath = "../assets/shaders/TraceCohortProbe.rmiss.spv";
+			proceduralClosestHitPath = "../assets/shaders/TraceCohortProbe.rchit.spv";
+			break;
+		case CohortProbeMultiTraceBFirstShaderType:
+			printf("RTV: Using native multi-TraceRay cohort probe (group B branch first).\n");
+			rayGenShader = new ShaderModule(device, "../assets/shaders/TraceCohortProbeMultiTraceBFirst.rgen.spv");
+			closestHitShader = new ShaderModule(device, "../assets/shaders/TraceCohortProbe.rchit.spv");
+			missShaderPath = "../assets/shaders/TraceCohortProbe.rmiss.spv";
+			proceduralClosestHitPath = "../assets/shaders/TraceCohortProbe.rchit.spv";
+			break;
 		default:
 			printf("Unrecognized shader type: %d\n", shaderType);
 			break;

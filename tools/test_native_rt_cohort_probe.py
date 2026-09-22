@@ -97,5 +97,89 @@ class CohortProbeClassificationTest(unittest.TestCase):
                 PROBE.summarize_run(path, 8)
 
 
+class MultiTraceCohortClassificationTest(unittest.TestCase):
+    def write_case(
+        self,
+        directory: Path,
+        *,
+        group_a: tuple[int, int, int],
+        group_b: tuple[int, int, int],
+    ) -> Path:
+        path = directory / "multi_trace.csv"
+        with path.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=FIELDS)
+            writer.writeheader()
+            for lane in range(32):
+                cohort = 1 if lane < 8 else 2
+                begin, boundary, end = group_a if cohort == 1 else group_b
+                writer.writerow({
+                    "launch_x": lane,
+                    "lane": lane,
+                    "cohort": cohort,
+                    "begin_time": begin,
+                    "end_time": end,
+                    "mid0_time": begin,
+                    "mid1_time": end,
+                    "boundary_time": boundary,
+                    "boundary_stage": 1,
+                    "raygen_sm": 0,
+                    "raygen_warp": 0,
+                    "boundary_sm": cohort,
+                    "boundary_warp": 0,
+                    "checksum16": 0,
+                })
+        return path
+
+    def summarize(
+        self,
+        group_a: tuple[int, int, int],
+        group_b: tuple[int, int, int],
+    ) -> dict[str, object]:
+        with tempfile.TemporaryDirectory() as directory:
+            return PROBE.summarize_multi_trace_run(
+                self.write_case(
+                    Path(directory), group_a=group_a, group_b=group_b
+                ),
+                8,
+            )
+
+    def test_detects_second_trace_before_first_boundary(self) -> None:
+        summary = self.summarize((100, 400, 500), (200, 450, 550))
+        self.assertTrue(summary["second_trace_pre_boundary_entry_observed"])
+        self.assertEqual(summary["first_group"], 1)
+        self.assertEqual(
+            summary["observed_order"],
+            "second_trace_entered_before_first_boundary",
+        )
+
+    def test_classifies_serial_trace_groups(self) -> None:
+        summary = self.summarize((100, 400, 500), (600, 800, 900))
+        self.assertFalse(summary["second_trace_pre_boundary_entry_observed"])
+        self.assertEqual(
+            summary["observed_order"],
+            "second_trace_entered_after_first_group_return",
+        )
+
+    def test_subgroup_clock_orders_entry_at_first_device_clock_return(self) -> None:
+        summary = self.summarize((100, 400, 500), (500, 800, 900))
+        self.assertFalse(summary["second_trace_pre_boundary_entry_observed"])
+        self.assertEqual(
+            summary["observed_order"],
+            "second_trace_entered_after_first_group_return",
+        )
+
+    def test_detects_group_b_as_first(self) -> None:
+        summary = self.summarize((600, 800, 900), (100, 400, 500))
+        self.assertEqual(summary["first_group"], 2)
+        self.assertEqual(summary["second_group"], 1)
+
+    def test_classifies_same_clock_quantum(self) -> None:
+        summary = self.summarize((100, 400, 500), (100, 450, 550))
+        self.assertIsNone(summary["first_group"])
+        self.assertEqual(
+            summary["observed_order"], "trace_entries_same_clock_quantum"
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

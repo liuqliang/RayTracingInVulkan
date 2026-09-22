@@ -1,0 +1,5 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#define COHORT_PROBE_GROUP_A_FIRST 0
+#include "TraceCohortProbeMultiTrace.rgen.glsl"

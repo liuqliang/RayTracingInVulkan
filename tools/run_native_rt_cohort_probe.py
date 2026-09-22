@@ -17,6 +17,11 @@ SHADER_TYPES = {
     "work_first": 27,
 }
 
+MULTI_TRACE_SHADER_TYPES = {
+    "group_a_first": 28,
+    "group_b_first": 29,
+}
+
 
 def parse_masks(value: str) -> list[int]:
     masks = [int(item) for item in value.split(",") if item]
@@ -123,6 +128,124 @@ def summarize_run(path: Path, expected_trace_lanes: int) -> dict[str, object]:
     }
 
 
+def summarize_multi_trace_run(
+    path: Path, expected_group_a_lanes: int
+) -> dict[str, object]:
+    rows = read_rows(path)
+    groups = {
+        1: [row for row in rows if row["cohort"] == 1],
+        2: [row for row in rows if row["cohort"] == 2],
+    }
+    if len(groups[1]) != expected_group_a_lanes:
+        raise RuntimeError(
+            f"{path}: expected {expected_group_a_lanes} group-A lanes, "
+            f"found {len(groups[1])}"
+        )
+    if len(groups[2]) != 32 - expected_group_a_lanes:
+        raise RuntimeError(
+            f"{path}: expected {32 - expected_group_a_lanes} group-B lanes, "
+            f"found {len(groups[2])}"
+        )
+    if any(
+        row["boundary_time"] == 0 or row["boundary_stage"] not in (1, 2)
+        for group in groups.values()
+        for row in group
+    ):
+        raise RuntimeError(f"{path}: a trace lane did not reach Miss or ClosestHit")
+
+    raygen_locations = sorted({(row["raygen_sm"], row["raygen_warp"]) for row in rows})
+    if len(raygen_locations) != 1:
+        raise RuntimeError(f"{path}: records do not belong to one physical raygen warp")
+
+    group_timing = {}
+    for group_id, group in groups.items():
+        entry_open = min(row["begin_time"] for row in group)
+        entry_close = max(row["begin_time"] for row in group)
+        first_boundary = min(row["boundary_time"] for row in group)
+        first_return = min(row["end_time"] for row in group)
+        last_return = max(row["end_time"] for row in group)
+        subgroup_entry_open = min(row["mid0_time"] for row in group)
+        subgroup_entry_close = max(row["mid0_time"] for row in group)
+        subgroup_first_return = min(row["mid1_time"] for row in group)
+        subgroup_last_return = max(row["mid1_time"] for row in group)
+        if first_boundary <= entry_close:
+            raise RuntimeError(
+                f"{path}: group {group_id} has a non-positive entry-to-boundary interval"
+            )
+        if subgroup_entry_open == 0 or subgroup_first_return <= subgroup_entry_close:
+            raise RuntimeError(
+                f"{path}: group {group_id} has invalid subgroup-clock timestamps"
+            )
+        group_timing[group_id] = {
+            "lane_count": len(group),
+            "entry_open": entry_open,
+            "entry_close": entry_close,
+            "first_boundary": first_boundary,
+            "first_return": first_return,
+            "last_return": last_return,
+            "subgroup_entry_open": subgroup_entry_open,
+            "subgroup_entry_close": subgroup_entry_close,
+            "subgroup_first_return": subgroup_first_return,
+            "subgroup_last_return": subgroup_last_return,
+            "entry_to_boundary_mean": statistics.mean(
+                row["boundary_time"] - row["begin_time"] for row in group
+            ),
+            "boundary_to_return_mean": statistics.mean(
+                row["end_time"] - row["boundary_time"] for row in group
+            ),
+            "boundary_stages": sorted({row["boundary_stage"] for row in group}),
+            "boundary_locations": sorted({
+                (row["boundary_sm"], row["boundary_warp"]) for row in group
+            }),
+        }
+
+    if group_timing[1]["subgroup_entry_open"] == group_timing[2]["subgroup_entry_open"]:
+        first_group = None
+        second_group = None
+        observed_order = "trace_entries_same_clock_quantum"
+        pre_boundary_second_entry = False
+    else:
+        first_group = min(
+            group_timing,
+            key=lambda group: group_timing[group]["subgroup_entry_open"],
+        )
+        second_group = 1 if first_group == 2 else 2
+        first = group_timing[first_group]
+        second = group_timing[second_group]
+        pre_boundary_second_entry = second["entry_close"] < first["first_boundary"]
+        if second["subgroup_entry_open"] >= first["subgroup_last_return"]:
+            observed_order = "second_trace_entered_after_first_group_return"
+        elif pre_boundary_second_entry:
+            observed_order = "second_trace_entered_before_first_boundary"
+        elif second["entry_close"] < first["first_return"]:
+            observed_order = "second_trace_entered_after_boundary_before_return"
+        else:
+            observed_order = "trace_intervals_overlap_without_strict_entry_marker"
+
+    return {
+        "csv": str(path),
+        "group_a_lane_count": len(groups[1]),
+        "group_b_lane_count": len(groups[2]),
+        "raygen_sm": raygen_locations[0][0],
+        "raygen_warp": raygen_locations[0][1],
+        "first_group": first_group,
+        "second_group": second_group,
+        "observed_order": observed_order,
+        "second_trace_pre_boundary_entry_observed": pre_boundary_second_entry,
+        "second_trace_entered_before_first_return": (
+            first_group is not None and
+            group_timing[second_group]["subgroup_entry_open"] <
+            group_timing[first_group]["subgroup_last_return"]
+        ),
+        "subgroup_inter_group_gap": (
+            None if first_group is None else
+            group_timing[second_group]["subgroup_entry_open"] -
+            group_timing[first_group]["subgroup_last_return"]
+        ),
+        "group_timing": group_timing,
+    }
+
+
 def run_case(
     binary: Path,
     output_dir: Path,
@@ -133,6 +256,7 @@ def run_case(
     repetition: int,
     work_bounces: int,
     timeout: int,
+    probe: str = "trace_work",
 ) -> dict[str, object]:
     stem = f"scene{scene}_{order}_mask{trace_lanes:02d}_run{repetition:02d}"
     csv_path = output_dir / f"{stem}.csv"
@@ -151,7 +275,9 @@ def run_case(
         "--max-samples", "1",
         "--bounces", str(work_bounces),
         "--shadowrays", str(trace_lanes),
-        "--shader-type", str(SHADER_TYPES[order]),
+        "--shader-type", str(
+            (SHADER_TYPES if probe == "trace_work" else MULTI_TRACE_SHADER_TYPES)[order]
+        ),
     ]
     with log_path.open("w", encoding="utf-8") as log:
         result = subprocess.run(
@@ -168,12 +294,17 @@ def run_case(
     log_text = log_path.read_text(encoding="utf-8", errors="replace")
     if "NVIDIA GeForce RTX 4090" not in log_text or "Saved cohort probe:" not in log_text:
         raise RuntimeError(f"{stem}: native NVIDIA probe markers missing; see {log_path}")
-    summary = summarize_run(csv_path, trace_lanes)
+    summary = (
+        summarize_run(csv_path, trace_lanes)
+        if probe == "trace_work"
+        else summarize_multi_trace_run(csv_path, trace_lanes)
+    )
     summary.update({
         "case": stem,
+        "probe": probe,
         "order": order,
         "repetition": repetition,
-        "trace_lanes": trace_lanes,
+        "trace_lanes" if probe == "trace_work" else "group_a_lanes": trace_lanes,
         "log": str(log_path),
     })
     return summary
@@ -186,9 +317,11 @@ def main() -> int:
     parser.add_argument("--icd", type=Path,
                         default=Path("/usr/share/vulkan/icd.d/nvidia_icd.json"))
     parser.add_argument("--scene", type=int, default=5)
+    parser.add_argument("--probe", choices=("trace_work", "multi_trace"),
+                        default="trace_work")
     parser.add_argument("--masks", type=parse_masks, default=parse_masks("1,4,8,16,24,31"))
-    parser.add_argument("--orders", choices=tuple(SHADER_TYPES), nargs="+",
-                        default=list(SHADER_TYPES))
+    parser.add_argument("--orders", choices=tuple(SHADER_TYPES | MULTI_TRACE_SHADER_TYPES),
+                        nargs="+")
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--work-bounces", type=int, default=32)
     parser.add_argument("--timeout", type=int, default=300)
@@ -203,62 +336,100 @@ def main() -> int:
         parser.error(f"NVIDIA ICD manifest does not exist: {icd}")
     if args.repetitions < 1 or args.work_bounces < 1:
         parser.error("repetitions and work-bounces must be positive")
+    shader_types = SHADER_TYPES if args.probe == "trace_work" else MULTI_TRACE_SHADER_TYPES
+    orders = args.orders if args.orders is not None else list(shader_types)
+    if any(order not in shader_types for order in orders):
+        parser.error(f"orders for {args.probe} must be selected from {tuple(shader_types)}")
     output_dir.mkdir(parents=True, exist_ok=True)
 
     runs = []
-    for order in args.orders:
+    for order in orders:
         for trace_lanes in args.masks:
             for repetition in range(args.repetitions):
                 run = run_case(
                     binary, output_dir, icd, args.scene, order, trace_lanes,
-                    repetition, args.work_bounces, args.timeout,
+                    repetition, args.work_bounces, args.timeout, args.probe,
                 )
                 runs.append(run)
-                print(
-                    f"{run['case']}: {run['observed_order']} "
+                suffix = (
                     f"strict_markers={run['traversal_overlap_marker_count']}"
+                    if args.probe == "trace_work"
+                    else f"first_group={run['first_group']}"
                 )
+                print(f"{run['case']}: {run['observed_order']} {suffix}")
 
     aggregates = []
-    for order in args.orders:
+    for order in orders:
         for trace_lanes in args.masks:
             selected = [
                 run for run in runs
-                if run["order"] == order and run["trace_lanes"] == trace_lanes
+                if run["order"] == order and
+                run["trace_lanes" if args.probe == "trace_work" else "group_a_lanes"] == trace_lanes
             ]
-            aggregates.append({
-                "order": order,
-                "trace_lanes": trace_lanes,
-                "run_count": len(selected),
-                "traversal_overlap_runs": sum(
-                    bool(run["traversal_overlap_observed"]) for run in selected
-                ),
-                "observed_orders": sorted({str(run["observed_order"]) for run in selected}),
-                "strict_pre_boundary_interval_mean": statistics.mean(
-                    int(run["strict_pre_boundary_interval"]) for run in selected
-                ),
-                "trace_begin_to_boundary_mean": statistics.mean(
-                    float(run["trace_begin_to_boundary_mean"]) for run in selected
-                ),
-                "trace_boundary_to_return_mean": statistics.mean(
-                    float(run["trace_boundary_to_return_mean"]) for run in selected
-                ),
-                "work_duration_mean": statistics.mean(
-                    float(run["work_duration_mean"]) for run in selected
-                ),
-            })
+            if args.probe == "trace_work":
+                aggregates.append({
+                    "order": order,
+                    "trace_lanes": trace_lanes,
+                    "run_count": len(selected),
+                    "traversal_overlap_runs": sum(
+                        bool(run["traversal_overlap_observed"]) for run in selected
+                    ),
+                    "observed_orders": sorted({str(run["observed_order"]) for run in selected}),
+                    "strict_pre_boundary_interval_mean": statistics.mean(
+                        int(run["strict_pre_boundary_interval"]) for run in selected
+                    ),
+                    "trace_begin_to_boundary_mean": statistics.mean(
+                        float(run["trace_begin_to_boundary_mean"]) for run in selected
+                    ),
+                    "trace_boundary_to_return_mean": statistics.mean(
+                        float(run["trace_boundary_to_return_mean"]) for run in selected
+                    ),
+                    "work_duration_mean": statistics.mean(
+                        float(run["work_duration_mean"]) for run in selected
+                    ),
+                })
+            else:
+                aggregates.append({
+                    "order": order,
+                    "group_a_lanes": trace_lanes,
+                    "run_count": len(selected),
+                    "pre_boundary_second_entry_runs": sum(
+                        bool(run["second_trace_pre_boundary_entry_observed"])
+                        for run in selected
+                    ),
+                    "same_clock_quantum_runs": sum(
+                        run["observed_order"] == "trace_entries_same_clock_quantum"
+                        for run in selected
+                    ),
+                    "observed_orders": sorted({str(run["observed_order"]) for run in selected}),
+                    "first_groups": sorted({
+                        int(run["first_group"]) for run in selected
+                        if run["first_group"] is not None
+                    }),
+                })
 
     report = {
-        "schema": "native_rt_cohort_probe_v1",
+        "schema": (
+            "native_rt_cohort_probe_v1"
+            if args.probe == "trace_work"
+            else "native_rt_multi_trace_cohort_probe_v1"
+        ),
         "hypothesis": (
             "A sibling work cohort can make progress after all trace lanes submit and "
             "before any trace lane reaches Miss or ClosestHit."
+            if args.probe == "trace_work"
+            else "A second divergent TraceRay cohort can enter its TraceRay call before "
+            "the first cohort reaches Miss or ClosestHit."
         ),
         "device": "NVIDIA GeForce RTX 4090",
         "scene": args.scene,
-        "work_bounces": args.work_bounces,
+        "work_bounces": args.work_bounces if args.probe == "trace_work" else None,
         "clock_scope": "Device",
-        "strict_success_rule": "trace_submit_close < work_marker < trace_first_boundary",
+        "strict_success_rule": (
+            "trace_submit_close < work_marker < trace_first_boundary"
+            if args.probe == "trace_work"
+            else "first_group_entry_close < second_group_entry_close < first_group_first_boundary"
+        ),
         "runs": runs,
         "aggregates": aggregates,
     }
