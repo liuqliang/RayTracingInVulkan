@@ -14,4 +14,10 @@ namespace Vulkan::RayTracing
 		return shaderType == CohortProbeTraceFirstShaderType ||
 			shaderType == CohortProbeWorkFirstShaderType;
 	}
+
+	// Default-off hooks for an explicitly requested Nsight Graphics capture.
+	// They resolve the injected public SDK entry points dynamically so normal
+	// builds and executions do not depend on an Nsight installation.
+	bool BeginCohortProbeNsightCapture();
+	void EndCohortProbeNsightCapture();
 }

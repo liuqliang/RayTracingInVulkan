@@ -232,7 +232,33 @@ void RayTracer::DrawFrame()
 	totalNumberOfSamples_ += numberOfSamples_;
 	const bool sampleBudgetReached = totalNumberOfSamples_ >= userSettings_.MaxNumberOfSamples;
 
-	Application::DrawFrame();
+	const bool nsightCapture =
+		Vulkan::RayTracing::IsCohortProbeShaderType(userSettings_.ShaderType) &&
+		Vulkan::RayTracing::BeginCohortProbeNsightCapture();
+	try
+	{
+		Application::DrawFrame();
+	}
+	catch (...)
+	{
+		if (nsightCapture)
+		{
+			// Preserve the rendering exception if capture cleanup also fails.
+			try
+			{
+				Vulkan::RayTracing::EndCohortProbeNsightCapture();
+			}
+			catch (...)
+			{
+			}
+		}
+		throw;
+	}
+	if (nsightCapture)
+	{
+		Device().WaitIdle();
+		Vulkan::RayTracing::EndCohortProbeNsightCapture();
+	}
 
 	#ifdef OFFSCREEN_RENDERING
 	if (sampleBudgetReached)

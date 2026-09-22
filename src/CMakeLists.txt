@@ -113,6 +113,7 @@ set(src_files_vulkan_raytracing
 	Vulkan/RayTracing/AccelerationStructure.hpp
 	Vulkan/RayTracing/Application.cpp
 	Vulkan/RayTracing/Application.hpp
+	Vulkan/RayTracing/CohortProbe.cpp
 	Vulkan/RayTracing/CohortProbe.hpp
 	Vulkan/RayTracing/BottomLevelAccelerationStructure.cpp
 	Vulkan/RayTracing/BottomLevelAccelerationStructure.hpp
