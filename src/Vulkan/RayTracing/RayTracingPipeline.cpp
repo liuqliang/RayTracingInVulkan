@@ -1,4 +1,5 @@
 #include "RayTracingPipeline.hpp"
+#include "CohortProbe.hpp"
 #include "DeviceProcedures.hpp"
 #include "TopLevelAccelerationStructure.hpp"
 #include "Assets/Scene.hpp"
@@ -45,7 +46,10 @@ RayTracingPipeline::RayTracingPipeline(
 
 		// Image accumulation & output
 		{1, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_SHADER_STAGE_RAYGEN_BIT_KHR},
-		{2, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_SHADER_STAGE_RAYGEN_BIT_KHR},
+		{2, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+			VK_SHADER_STAGE_RAYGEN_BIT_KHR |
+			VK_SHADER_STAGE_MISS_BIT_KHR |
+			VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR},
 
 		// Camera information & co
 		{3, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_MISS_BIT_KHR},
@@ -375,6 +379,20 @@ RayTracingPipeline::RayTracingPipeline(
 			printf("RTV: Using continuation save-batch pressure validation.\n");
 			rayGenShader = new ShaderModule(device, "../assets/shaders/TraceSaveBatchPressure.rgen.spv");
 			closestHitShader = new ShaderModule(device, "../assets/shaders/TracePressure.rchit.spv");
+			break;
+		case CohortProbeTraceFirstShaderType:
+			printf("RTV: Using native RT cohort probe (trace branch first).\n");
+			rayGenShader = new ShaderModule(device, "../assets/shaders/TraceCohortProbeTraceFirst.rgen.spv");
+			closestHitShader = new ShaderModule(device, "../assets/shaders/TraceCohortProbe.rchit.spv");
+			missShaderPath = "../assets/shaders/TraceCohortProbe.rmiss.spv";
+			proceduralClosestHitPath = "../assets/shaders/TraceCohortProbe.rchit.spv";
+			break;
+		case CohortProbeWorkFirstShaderType:
+			printf("RTV: Using native RT cohort probe (work branch first).\n");
+			rayGenShader = new ShaderModule(device, "../assets/shaders/TraceCohortProbeWorkFirst.rgen.spv");
+			closestHitShader = new ShaderModule(device, "../assets/shaders/TraceCohortProbe.rchit.spv");
+			missShaderPath = "../assets/shaders/TraceCohortProbe.rmiss.spv";
+			proceduralClosestHitPath = "../assets/shaders/TraceCohortProbe.rchit.spv";
 			break;
 		default:
 			printf("Unrecognized shader type: %d\n", shaderType);

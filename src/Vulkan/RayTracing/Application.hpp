@@ -39,6 +39,7 @@ namespace Vulkan::RayTracing
 		void DeleteSwapChain() override;
 		void Render(VkCommandBuffer commandBuffer, uint32_t imageIndex) override;
 		void SaveOutputPng(const std::string& path);
+		void SaveCohortProbeCsv(const std::string& path);
 			   
 	private:
 

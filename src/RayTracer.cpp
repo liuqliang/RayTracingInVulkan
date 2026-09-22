@@ -8,6 +8,7 @@
 #include "Utilities/Exception.hpp"
 #include "Utilities/Glm.hpp"
 #include "Vulkan/Device.hpp"
+#include "Vulkan/RayTracing/CohortProbe.hpp"
 #include "Vulkan/SwapChain.hpp"
 #include "Vulkan/Window.hpp"
 #include <chrono>
@@ -144,12 +145,18 @@ void RayTracer::SetPhysicalDevice(
 			// VK_KHR_SHADER_CLOCK is required for heatmap
 			VK_KHR_SHADER_CLOCK_EXTENSION_NAME
 		});
+	if (Vulkan::RayTracing::IsCohortProbeShaderType(userSettings_.ShaderType))
+	{
+		requiredExtensions.push_back(VK_NV_SHADER_SM_BUILTINS_EXTENSION_NAME);
+	}
 	
 	// Opt-in into mandatory device features.
 	VkPhysicalDeviceShaderClockFeaturesKHR shaderClockFeatures = {};
 	shaderClockFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CLOCK_FEATURES_KHR;
 	shaderClockFeatures.pNext = nextDeviceFeatures;
 	shaderClockFeatures.shaderSubgroupClock = true;
+	shaderClockFeatures.shaderDeviceClock =
+		Vulkan::RayTracing::IsCohortProbeShaderType(userSettings_.ShaderType);
 	
 	deviceFeatures.fillModeNonSolid = true;
 	deviceFeatures.samplerAnisotropy = true;
@@ -240,7 +247,16 @@ void RayTracer::DrawFrame()
 		else
 		{
 			Device().WaitIdle();
-			SaveOutputPng(std::filesystem::absolute(BuildOutputFilename(sceneIndex_)).string());
+			if (Vulkan::RayTracing::IsCohortProbeShaderType(userSettings_.ShaderType))
+			{
+				const char* output = std::getenv("RT_COHORT_PROBE_OUTPUT");
+				SaveCohortProbeCsv(output != nullptr && output[0] != '\0'
+					? output : "cohort_probe.csv");
+			}
+			else
+			{
+				SaveOutputPng(std::filesystem::absolute(BuildOutputFilename(sceneIndex_)).string());
+			}
 		}
 		Window().Close();
 	}

@@ -1,6 +1,7 @@
 #include "Options.hpp"
 #include "SceneList.hpp"
 #include "Utilities/Exception.hpp"
+#include "Vulkan/RayTracing/CohortProbe.hpp"
 #include <boost/program_options.hpp>
 #include <iostream>
 
@@ -69,5 +70,18 @@ Options::Options(const int argc, const char* argv[])
 	if (PresentMode > 3)
 	{
 		Throw(std::out_of_range("invalid present mode"));
+	}
+
+	if (Vulkan::RayTracing::IsCohortProbeShaderType(ShaderType))
+	{
+		if (Width != Vulkan::RayTracing::CohortProbeWidth ||
+			Height != Vulkan::RayTracing::CohortProbeRows)
+		{
+			Throw(std::invalid_argument("cohort probe requires --width 32 --height 4"));
+		}
+		if (ShadowRays == 0 || ShadowRays >= Vulkan::RayTracing::CohortProbeWidth)
+		{
+			Throw(std::invalid_argument("cohort probe requires --shadowrays in [1, 31]"));
+		}
 	}
 }

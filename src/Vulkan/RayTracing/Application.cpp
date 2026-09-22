@@ -1,4 +1,5 @@
 #include "Application.hpp"
+#include "CohortProbe.hpp"
 #include "BottomLevelAccelerationStructure.hpp"
 #include "DeviceProcedures.hpp"
 #include "RayTracingPipeline.hpp"
@@ -22,7 +23,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <dlfcn.h>
+#include <fstream>
 #include <iostream>
 #include <numeric>
 #include <vector>
@@ -295,10 +298,11 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
 		dlclose(simulatorLibrary);
 	}
 	printf("RTV: Trace ray...\n");
+	const uint32_t traceHeight = IsCohortProbeShaderType(GetShaderType()) ? 1u : extent.height;
 	deviceProcedures_->vkCmdTraceRaysKHR(commandBuffer,
 		&raygenShaderBindingTable, &missShaderBindingTable, &hitShaderBindingTable, &callableShaderBindingTable,
-		extent.width, extent.height, 1);
-	printf("RTV: (%d x %d x 1) SBT raygen %p, miss %p, hit %p, callable %p\n", extent.width, extent.height, &raygenShaderBindingTable, &missShaderBindingTable, &hitShaderBindingTable, &callableShaderBindingTable);
+		extent.width, traceHeight, 1);
+	printf("RTV: (%d x %d x 1) SBT raygen %p, miss %p, hit %p, callable %p\n", extent.width, traceHeight, &raygenShaderBindingTable, &missShaderBindingTable, &hitShaderBindingTable, &callableShaderBindingTable);
 
 	// Acquire output image and swap-chain image for copying.
 	ImageMemoryBarrier::Insert(commandBuffer, outputImage_->Handle(), subresourceRange, 
@@ -587,6 +591,74 @@ void Application::SaveOutputPng(const std::string& path)
 	stagingMemory.Unmap();
 	Utilities::WritePng(path, extent.width, extent.height, rgbaPixels);
 	std::cout << "Saved PNG: " << path << std::endl;
+}
+
+void Application::SaveCohortProbeCsv(const std::string& path)
+{
+	if (!outputImage_ || outputImage_->Format() != VK_FORMAT_R32G32B32A32_SFLOAT)
+	{
+		Throw(std::runtime_error("cohort probe requires an rgba32f output image"));
+	}
+
+	const auto extent = outputImage_->Extent();
+	if (extent.width != CohortProbeWidth || extent.height < CohortProbeRows)
+	{
+		Throw(std::runtime_error("cohort probe requires a 32x4 output image"));
+	}
+
+	const VkDeviceSize bufferSize = static_cast<VkDeviceSize>(extent.width) * extent.height * 16;
+	Buffer stagingBuffer(Device(), bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+	auto stagingMemory = stagingBuffer.AllocateMemory(
+		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+
+	SingleTimeCommands::Submit(CommandPool(), [this, &stagingBuffer, extent](VkCommandBuffer commandBuffer)
+	{
+		VkBufferImageCopy region = {};
+		region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		region.imageSubresource.layerCount = 1;
+		region.imageExtent = {extent.width, extent.height, 1};
+		vkCmdCopyImageToBuffer(commandBuffer, outputImage_->Handle(),
+			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, stagingBuffer.Handle(), 1, &region);
+	});
+
+	const auto* pixels = static_cast<const float*>(stagingMemory.Map(0, bufferSize));
+	auto word = [pixels, extent](const uint32_t x, const uint32_t y, const uint32_t component)
+	{
+		std::uint32_t value = 0;
+		const size_t index = (static_cast<size_t>(y) * extent.width + x) * 4 + component;
+		std::memcpy(&value, pixels + index, sizeof(value));
+		return value;
+	};
+	auto clock = [&word](const uint32_t x, const uint32_t y, const uint32_t component)
+	{
+		return static_cast<std::uint64_t>(word(x, y, component)) |
+			(static_cast<std::uint64_t>(word(x, y, component + 1)) << 32u);
+	};
+
+	std::ofstream output(path);
+	if (!output)
+	{
+		stagingMemory.Unmap();
+		Throw(std::runtime_error("failed to open cohort probe output: " + path));
+	}
+	output << "launch_x,lane,cohort,begin_time,end_time,mid0_time,mid1_time,"
+		"boundary_time,boundary_stage,raygen_sm,raygen_warp,boundary_sm,"
+		"boundary_warp,checksum16\n";
+	for (uint32_t x = 0; x < CohortProbeWidth; ++x)
+	{
+		const uint32_t packedRaygen = word(x, 1, 3);
+		const uint32_t packedBoundary = word(x, 2, 3);
+		output << x << ',' << word(x, 1, 0) << ',' << word(x, 1, 1) << ','
+			<< clock(x, 0, 0) << ',' << clock(x, 0, 2) << ','
+			<< clock(x, 3, 0) << ',' << clock(x, 3, 2) << ','
+			<< clock(x, 2, 0) << ',' << word(x, 2, 2) << ','
+			<< word(x, 1, 2) << ',' << (packedRaygen & 0xffffu) << ','
+			<< (packedBoundary & 0xffffu) << ',' << (packedBoundary >> 16u) << ','
+			<< (packedRaygen >> 16u) << '\n';
+	}
+	output.close();
+	stagingMemory.Unmap();
+	std::cout << "Saved cohort probe: " << path << std::endl;
 }
 
 }
