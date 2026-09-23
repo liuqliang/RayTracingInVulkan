@@ -72,6 +72,9 @@ Options::Options(const int argc, const char* argv[])
 		Throw(std::out_of_range("invalid present mode"));
 	}
 
+	if (Vulkan::RayTracing::IsImageProbeShaderType(ShaderType) &&
+		(Width == 0 || Height == 0 || ShadowRays == 0 || ShadowRays >= 32 || Bounces > 1))
+		Throw(std::invalid_argument("image probe requires positive dimensions, mask 1..31 and bounces 0(center)/1(viewport)"));
 	if (Vulkan::RayTracing::IsCohortProbeShaderType(ShaderType))
 	{
 		if (Width != Vulkan::RayTracing::CohortProbeWidth ||

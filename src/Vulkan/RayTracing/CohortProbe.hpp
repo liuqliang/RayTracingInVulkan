@@ -11,6 +11,10 @@ namespace Vulkan::RayTracing
 	inline constexpr std::uint32_t CohortProbeCleanSplitShaderType = 30;
 	inline constexpr std::uint32_t CohortProbeCleanCommonShaderType = 31;
 	inline constexpr std::uint32_t CohortProbeWidth = 32;
+	inline constexpr bool IsImageProbeShaderType(const std::uint32_t shaderType)
+	{
+		return shaderType >= 32 && shaderType <= 34;
+	}
 	inline constexpr std::uint32_t CohortProbeRows = 4;
 
 	inline constexpr bool IsCohortProbeShaderType(const std::uint32_t shaderType)

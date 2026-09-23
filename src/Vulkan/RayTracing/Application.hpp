@@ -41,6 +41,7 @@ namespace Vulkan::RayTracing
 		void SaveOutputPng(const std::string& path);
 		void SaveCohortProbeCsv(const std::string& path);
 		void SaveCohortTiming();
+		void SaveImageProbe();
 			   
 	private:
 		VkQueryPool cohortTimingPool_ = VK_NULL_HANDLE;

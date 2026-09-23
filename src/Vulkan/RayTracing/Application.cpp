@@ -304,7 +304,7 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
 	const uint32_t traceHeight = IsCohortProbeShaderType(GetShaderType()) ? 1u : extent.height;
 	const char* timingPath = std::getenv("RT_COHORT_TIMING_OUTPUT");
 	const bool timed = timingPath != nullptr && timingPath[0] != '\0' &&
-		IsCohortProbeShaderType(GetShaderType());
+		(IsCohortProbeShaderType(GetShaderType()) || IsImageProbeShaderType(GetShaderType()));
 	if (timed)
 	{
 		if (cohortTimingPool_ != VK_NULL_HANDLE)
@@ -667,6 +667,32 @@ void Application::SaveCohortTiming()
 			<< ',' << cohortTimestampPeriod_ << ',' << cohortTimestampBits_ << '\n';
 	if (!output) Throw(std::runtime_error("cannot write cohort timing output"));
 	std::cout << "Saved cohort GPU timing" << std::endl;
+}
+
+void Application::SaveImageProbe()
+{
+	const char* path = std::getenv("RT_IMAGE_PROBE_OUTPUT");
+	if (!path || !path[0]) Throw(std::runtime_error("image probe requires RT_IMAGE_PROBE_OUTPUT"));
+	const auto extent = outputImage_->Extent();
+	if (outputImage_->Format() != VK_FORMAT_R32G32B32A32_SFLOAT)
+		Throw(std::runtime_error("image probe requires RGBA32F"));
+	const VkDeviceSize bytes = VkDeviceSize(extent.width) * extent.height * 16;
+	Buffer staging(Device(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+	auto memory = staging.AllocateMemory(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+	SingleTimeCommands::Submit(CommandPool(), [this, &staging, extent](VkCommandBuffer cmd) {
+		VkBufferImageCopy region{};
+		region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		region.imageSubresource.layerCount = 1;
+		region.imageExtent = {extent.width, extent.height, 1};
+		vkCmdCopyImageToBuffer(cmd, outputImage_->Handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+			staging.Handle(), 1, &region);
+	});
+	const auto* data = static_cast<const char*>(memory.Map(0, bytes));
+	std::ofstream output(path, std::ios::binary);
+	output.write(data, bytes);
+	memory.Unmap();
+	if (!output) Throw(std::runtime_error("failed to write image probe"));
+	std::cout << "Saved image probe: " << path << std::endl;
 }
 
 void Application::SaveCohortProbeCsv(const std::string& path)

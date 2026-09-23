@@ -145,7 +145,8 @@ void RayTracer::SetPhysicalDevice(
 			// VK_KHR_SHADER_CLOCK is required for heatmap
 			VK_KHR_SHADER_CLOCK_EXTENSION_NAME
 		});
-	if (Vulkan::RayTracing::IsCohortProbeShaderType(userSettings_.ShaderType))
+	if (Vulkan::RayTracing::IsCohortProbeShaderType(userSettings_.ShaderType) ||
+		Vulkan::RayTracing::IsImageProbeShaderType(userSettings_.ShaderType))
 	{
 		requiredExtensions.push_back(VK_NV_SHADER_SM_BUILTINS_EXTENSION_NAME);
 	}
@@ -156,7 +157,8 @@ void RayTracer::SetPhysicalDevice(
 	shaderClockFeatures.pNext = nextDeviceFeatures;
 	shaderClockFeatures.shaderSubgroupClock = true;
 	shaderClockFeatures.shaderDeviceClock =
-		Vulkan::RayTracing::IsCohortProbeShaderType(userSettings_.ShaderType);
+		Vulkan::RayTracing::IsCohortProbeShaderType(userSettings_.ShaderType) ||
+		Vulkan::RayTracing::IsImageProbeShaderType(userSettings_.ShaderType);
 	
 	deviceFeatures.fillModeNonSolid = true;
 	deviceFeatures.samplerAnisotropy = true;
@@ -274,7 +276,11 @@ void RayTracer::DrawFrame()
 		{
 			Device().WaitIdle();
 			SaveCohortTiming();
-			if (Vulkan::RayTracing::IsCohortProbeShaderType(userSettings_.ShaderType))
+			if (Vulkan::RayTracing::IsImageProbeShaderType(userSettings_.ShaderType))
+			{
+				SaveImageProbe();
+			}
+			else if (Vulkan::RayTracing::IsCohortProbeShaderType(userSettings_.ShaderType))
 			{
 				const char* output = std::getenv("RT_COHORT_PROBE_OUTPUT");
 				SaveCohortProbeCsv(output != nullptr && output[0] != '\0'
