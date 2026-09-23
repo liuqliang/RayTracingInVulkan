@@ -3,7 +3,7 @@ from datetime import datetime
 from pathlib import Path
 import unittest
 
-from run_native_warp_scale import dimensions, telemetry
+from run_native_warp_scale import DENSE_WARPS, dimensions, telemetry
 
 
 class WarpScaleTests(unittest.TestCase):
@@ -16,9 +16,20 @@ class WarpScaleTests(unittest.TestCase):
         self.assertEqual(dimensions(32768), (1024, 1024))
 
     def test_invalid_dimensions(self):
-        for value in [-1, 0, 3, 65536]:
+        for value in [-1, 0, 32769, 65536]:
             with self.assertRaises(ValueError):
                 dimensions(value)
+
+    def test_dense_exact_counts(self):
+        for warps in range(1, 1025):
+            width, height = dimensions(warps)
+            self.assertEqual(width * height, warps * 32)
+            self.assertEqual(width % 32, 0)
+            self.assertLessEqual(width, 1024)
+        self.assertEqual(len(DENSE_WARPS), 22)
+        for warps in DENSE_WARPS:
+            if warps >= 32:
+                self.assertEqual(dimensions(warps)[0], 1024)
 
     def test_telemetry_window(self):
         stamp = '2026/09/23 19:00:00.000'

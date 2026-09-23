@@ -6,6 +6,7 @@ from datetime import datetime
 import gzip
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -15,11 +16,15 @@ import subprocess
 from run_native_trace_image_timing import validate_image
 from run_native_trace_merge_timing import gpu_snapshot, read_timing
 
+DENSE_WARPS = [1,2,4,8,16,24,32,64,96,128,160,192,224,256,320,384,448,512,640,768,896,1024]
+
 
 def dimensions(warps):
-    if warps < 1 or warps > 32768 or (warps & (warps - 1)):
-        raise ValueError("warps must be a power of two in 1..32768")
-    width = min(1024, warps * 32)
+    if warps < 1 or warps > 32768:
+        raise ValueError("warps must be in 1..32768")
+    # Exact invocation count, no padded/inactive rays. Preserve the old
+    # power-of-two shapes and use width 1024 for multiples of 32 warps.
+    width = warps * 32 if warps <= 32 else math.gcd(warps, 32) * 32
     return width, warps * 32 // width
 
 
@@ -50,10 +55,13 @@ def main():
     p.add_argument('--binary', type=Path, default=Path('build/linux/bin/RayTracer'))
     p.add_argument('--output-dir', type=Path, required=True)
     p.add_argument('--scene', type=int, default=9)
-    p.add_argument('--warps', type=int, nargs='+', default=[1,4,16,64,256,1024,32768])
+    sizes = p.add_mutually_exclusive_group()
+    sizes.add_argument('--warps', type=int, nargs='+')
+    sizes.add_argument('--dense', action='store_true', help='22 scale points from 1 to 1024 logical warps')
     p.add_argument('--repeats', type=int, default=3)
     p.add_argument('--warmups', type=int, default=8192)
     a = p.parse_args()
+    a.warps = DENSE_WARPS if a.dense else (a.warps or [1,4,16,64,256,1024,32768])
     if not 0 <= a.warmups <= 32768 or a.repeats < 1:
         p.error('invalid warmups/repeats')
     for w in a.warps:

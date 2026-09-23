@@ -43,3 +43,24 @@ cycles. Quarter medians detect within-run drift; repeat ranges expose
 between-process variation. Dynamic clocks, rebuilt AS/pipelines and cache state
 remain possible confounders. A shrinking layout gap supports but cannot prove
 inter-warp latency hiding without corroborating scheduler/occupancy evidence.
+
+### Dense 1–1024 follow-up (prepared; GPU execution pending)
+
+Use `python3 tools/run_native_warp_scale.py --dense --output-dir build/linux/warp-scale-dense-NEW`.
+The 22 points are 1, 2, 4, 8, 16, 24, 32, 64, 96, 128, 160, 192, 224,
+256, 320, 384, 448, 512, 640, 768, 896 and 1024 logical warps. Three repeats
+and two layouts give 132 processes and 33792 timed dispatches. Keep 8192
+warmups, Car, same rays, 16/16 split, output and clock sampling unchanged.
+All selected points at or above 32 warps keep image width 1024; smaller
+points use one row. No invocation padding is used. Existing power-of-two
+dimensions are unchanged. Custom integer counts are now supported too.
+
+Report per-process medians and repeat ranges, paired B/C reductions, quarter
+drift and clock ranges. Do not fit a staircase as a prior assumption: a
+candidate knee must recur across repeats and exceed the observed repeat
+variation; otherwise report an unresolved transition. Any apparent knee can
+be followed by a bounded five-repeat local scan before claiming reproducibility.
+Total rays and total logical warps increase together, so this sweep does not
+separate ray-count effects from warp-count effects or measure per-SM occupancy.
+Do not run while other compute processes are present, even at instantaneous
+zero utilization; do not stop their jobs or change global clock settings.
