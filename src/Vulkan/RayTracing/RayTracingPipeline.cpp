@@ -408,6 +408,15 @@ RayTracingPipeline::RayTracingPipeline(
 			missShaderPath = "../assets/shaders/TraceCohortProbe.rmiss.spv";
 			proceduralClosestHitPath = "../assets/shaders/TraceCohortProbe.rchit.spv";
 			break;
+		case CohortProbeCleanSplitShaderType:
+		case CohortProbeCleanCommonShaderType:
+			rayGenShader = new ShaderModule(device, shaderType == CohortProbeCleanSplitShaderType
+				? "../assets/shaders/TraceCohortProbeCleanSplit.rgen.spv"
+				: "../assets/shaders/TraceCohortProbeCleanCommon.rgen.spv");
+			closestHitShader = new ShaderModule(device, "../assets/shaders/TraceCohortProbeClean.rchit.spv");
+			missShaderPath = "../assets/shaders/TraceCohortProbeClean.rmiss.spv";
+			proceduralClosestHitPath = "../assets/shaders/TraceCohortProbeClean.rchit.spv";
+			break;
 		default:
 			printf("Unrecognized shader type: %d\n", shaderType);
 			break;

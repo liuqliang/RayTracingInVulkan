@@ -40,8 +40,13 @@ namespace Vulkan::RayTracing
 		void Render(VkCommandBuffer commandBuffer, uint32_t imageIndex) override;
 		void SaveOutputPng(const std::string& path);
 		void SaveCohortProbeCsv(const std::string& path);
+		void SaveCohortTiming();
 			   
 	private:
+		VkQueryPool cohortTimingPool_ = VK_NULL_HANDLE;
+		static constexpr uint32_t CohortTimingSamples = 256;
+		float cohortTimestampPeriod_ = 0;
+		uint32_t cohortTimestampBits_ = 0;
 
 		void CreateBottomLevelStructures(VkCommandBuffer commandBuffer);
 		void CreateTopLevelStructures(VkCommandBuffer commandBuffer);

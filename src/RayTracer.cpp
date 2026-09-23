@@ -273,6 +273,7 @@ void RayTracer::DrawFrame()
 		else
 		{
 			Device().WaitIdle();
+			SaveCohortTiming();
 			if (Vulkan::RayTracing::IsCohortProbeShaderType(userSettings_.ShaderType))
 			{
 				const char* output = std::getenv("RT_COHORT_PROBE_OUTPUT");

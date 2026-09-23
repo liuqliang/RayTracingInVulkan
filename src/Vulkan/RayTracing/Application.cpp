@@ -11,6 +11,7 @@
 #include "Utilities/Glm.hpp"
 #include "Utilities/PngWriter.hpp"
 #include "Vulkan/Buffer.hpp"
+#include "Vulkan/Device.hpp"
 #include "Vulkan/BufferUtil.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageMemoryBarrier.hpp"
@@ -74,6 +75,8 @@ Application::Application(const WindowConfig& windowConfig, const VkPresentModeKH
 
 Application::~Application()
 {
+	if (cohortTimingPool_ != VK_NULL_HANDLE)
+		vkDestroyQueryPool(Device().Handle(), cohortTimingPool_, nullptr);
 	if (const char* manifest = std::getenv("VULKAN_SIM_WORKLOAD_MANIFEST");
 		manifest != nullptr && manifest[0] != '\0')
 	{
@@ -299,9 +302,61 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
 	}
 	printf("RTV: Trace ray...\n");
 	const uint32_t traceHeight = IsCohortProbeShaderType(GetShaderType()) ? 1u : extent.height;
-	deviceProcedures_->vkCmdTraceRaysKHR(commandBuffer,
-		&raygenShaderBindingTable, &missShaderBindingTable, &hitShaderBindingTable, &callableShaderBindingTable,
-		extent.width, traceHeight, 1);
+	const char* timingPath = std::getenv("RT_COHORT_TIMING_OUTPUT");
+	const bool timed = timingPath != nullptr && timingPath[0] != '\0' &&
+		IsCohortProbeShaderType(GetShaderType());
+	if (timed)
+	{
+		if (cohortTimingPool_ != VK_NULL_HANDLE)
+			Throw(std::runtime_error("cohort timing requires a single frame"));
+		VkPhysicalDeviceProperties properties{};
+		vkGetPhysicalDeviceProperties(Device().PhysicalDevice(), &properties);
+		cohortTimestampPeriod_ = properties.limits.timestampPeriod;
+		uint32_t count = 0;
+		vkGetPhysicalDeviceQueueFamilyProperties(Device().PhysicalDevice(), &count, nullptr);
+		std::vector<VkQueueFamilyProperties> families(count);
+		vkGetPhysicalDeviceQueueFamilyProperties(Device().PhysicalDevice(), &count, families.data());
+		cohortTimestampBits_ = families.at(Device().GraphicsFamilyIndex()).timestampValidBits;
+		if (cohortTimestampBits_ == 0 || cohortTimestampPeriod_ <= 0)
+			Throw(std::runtime_error("graphics queue has no timestamp support"));
+		VkQueryPoolCreateInfo info{};
+		info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+		info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+		info.queryCount = CohortTimingSamples * 2;
+		if (vkCreateQueryPool(Device().Handle(), &info, nullptr, &cohortTimingPool_) != VK_SUCCESS)
+			Throw(std::runtime_error("cannot create cohort timestamp query pool"));
+		vkCmdResetQueryPool(commandBuffer, cohortTimingPool_, 0, info.queryCount);
+	}
+	const uint32_t warmups = timed ? 64u : 0u;
+	const uint32_t dispatches = timed ? warmups + CohortTimingSamples : 1u;
+	for (uint32_t i = 0; i < dispatches; ++i)
+	{
+		if (i != 0)
+		{
+			VkMemoryBarrier barrier{};
+			barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+			barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+			barrier.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+			vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+				VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+		}
+		if (timed && i >= warmups)
+		{
+			// Drain preceding work before the start timestamp, and prevent the
+			// next dispatch from running ahead of that timestamp. The measured
+			// interval includes this identical execution-barrier cost in all modes.
+			vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+				cohortTimingPool_, (i - warmups) * 2);
+			vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+				VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 0, nullptr);
+		}
+		deviceProcedures_->vkCmdTraceRaysKHR(commandBuffer,
+			&raygenShaderBindingTable, &missShaderBindingTable, &hitShaderBindingTable, &callableShaderBindingTable,
+			extent.width, traceHeight, 1);
+		if (timed && i >= warmups)
+			vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+				cohortTimingPool_, (i - warmups) * 2 + 1);
+	}
 	printf("RTV: (%d x %d x 1) SBT raygen %p, miss %p, hit %p, callable %p\n", extent.width, traceHeight, &raygenShaderBindingTable, &missShaderBindingTable, &hitShaderBindingTable, &callableShaderBindingTable);
 
 	// Acquire output image and swap-chain image for copying.
@@ -591,6 +646,27 @@ void Application::SaveOutputPng(const std::string& path)
 	stagingMemory.Unmap();
 	Utilities::WritePng(path, extent.width, extent.height, rgbaPixels);
 	std::cout << "Saved PNG: " << path << std::endl;
+}
+
+void Application::SaveCohortTiming()
+{
+	if (cohortTimingPool_ == VK_NULL_HANDLE) return;
+	std::vector<uint64_t> ticks(CohortTimingSamples * 2);
+	if (vkGetQueryPoolResults(Device().Handle(), cohortTimingPool_, 0, ticks.size(),
+		ticks.size() * sizeof(uint64_t), ticks.data(), sizeof(uint64_t),
+		VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) != VK_SUCCESS)
+		Throw(std::runtime_error("cannot read cohort timestamps"));
+	std::ofstream output(std::getenv("RT_COHORT_TIMING_OUTPUT"));
+	if (!output) Throw(std::runtime_error("cannot open cohort timing output"));
+	output << "sample,start_tick,end_tick,duration_ns,timestamp_period_ns,valid_bits\n";
+	const uint64_t mask = cohortTimestampBits_ >= 64 ? ~uint64_t(0) :
+		(uint64_t(1) << cohortTimestampBits_) - 1;
+	for (uint32_t i = 0; i < CohortTimingSamples; ++i)
+		output << i << ',' << ticks[2*i] << ',' << ticks[2*i+1] << ','
+			<< double((ticks[2*i+1] - ticks[2*i]) & mask) * cohortTimestampPeriod_
+			<< ',' << cohortTimestampPeriod_ << ',' << cohortTimestampBits_ << '\n';
+	if (!output) Throw(std::runtime_error("cannot write cohort timing output"));
+	std::cout << "Saved cohort GPU timing" << std::endl;
 }
 
 void Application::SaveCohortProbeCsv(const std::string& path)
