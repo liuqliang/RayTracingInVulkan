@@ -327,7 +327,19 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
 			Throw(std::runtime_error("cannot create cohort timestamp query pool"));
 		vkCmdResetQueryPool(commandBuffer, cohortTimingPool_, 0, info.queryCount);
 	}
-	const uint32_t warmups = timed ? 64u : 0u;
+	uint32_t warmups = timed ? 64u : 0u;
+	if (timed)
+	{
+		if (const char* requested = std::getenv("RT_COHORT_WARMUPS"))
+		{
+			std::string value(requested);
+			if (value.empty() || value.find_first_not_of("0123456789") != std::string::npos || value.size() > 5)
+				Throw(std::invalid_argument("RT_COHORT_WARMUPS must be 0..32768"));
+			const auto count = std::stoul(value);
+			if (count > 32768) Throw(std::invalid_argument("RT_COHORT_WARMUPS must be 0..32768"));
+			warmups = static_cast<uint32_t>(count);
+		}
+	}
 	const uint32_t dispatches = timed ? warmups + CohortTimingSamples : 1u;
 	for (uint32_t i = 0; i < dispatches; ++i)
 	{
@@ -382,6 +394,10 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
 
 	ImageMemoryBarrier::Insert(commandBuffer, SwapChain().Images()[imageIndex], subresourceRange, VK_ACCESS_TRANSFER_WRITE_BIT,
 		0, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+	if (timed)
+		std::cout << "COHORT_GPU_WINDOW_BEGIN_US " << std::chrono::duration_cast<std::chrono::microseconds>(
+			std::chrono::system_clock::now().time_since_epoch()).count()
+			<< " warmups=" << warmups << std::endl;
 }
 
 void Application::CreateBottomLevelStructures(VkCommandBuffer commandBuffer)
@@ -651,6 +667,8 @@ void Application::SaveOutputPng(const std::string& path)
 void Application::SaveCohortTiming()
 {
 	if (cohortTimingPool_ == VK_NULL_HANDLE) return;
+	std::cout << "COHORT_GPU_WINDOW_END_US " << std::chrono::duration_cast<std::chrono::microseconds>(
+		std::chrono::system_clock::now().time_since_epoch()).count() << std::endl;
 	std::vector<uint64_t> ticks(CohortTimingSamples * 2);
 	if (vkGetQueryPoolResults(Device().Handle(), cohortTimingPool_, 0, ticks.size(),
 		ticks.size() * sizeof(uint64_t), ticks.data(), sizeof(uint64_t),

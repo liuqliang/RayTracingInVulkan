@@ -24,3 +24,22 @@ The default matrix is 3 scenes x 2 ray distributions x 3 variants x 3 repetition
 Raw result images are replaced by lossless `.rgba32f.gz` files after validation; no result data is discarded. Timing CSVs, logs, GPU telemetry and JSON summaries are retained. Each process refuses other compute jobs before and after rendering. This does not reserve the GPU; clocks remain dynamic. Nanoseconds per ray are a throughput-normalized value, not individual ray latency.
 
 Comparison with the 32-ray probe must note that the full-resolution probe has a different output protocol. Interpret B/C within each experiment, not the absolute A/B instrumentation cost across experiments. Native driver machine-code merging cannot be inferred solely from timing or SPIR-V call counts.
+
+## Same-ray scale control
+
+`python3 tools/run_native_warp_scale.py --output-dir build/linux/warp-scale-NEW`
+compares clean types 33/34 on Car with 1, 4, 16, 64, 256, 1024 and 32768
+logical warps (32 invocations each), three process repeats, identical center
+rays and identical output protocol throughout. Scale and variant order reverse
+on the second repeat. This varies total work, **not controlled per-SM residency**.
+The default is 8192 warmups followed by 256 measured dispatches; the native
+timing harness accepts `RT_COHORT_WARMUPS=0..32768` and otherwise retains 64.
+
+GPU clocks are sampled at a requested 20 ms interval. The logged host envelope
+starts after command recording and ends after device idle, including warmups,
+measured work and final output copy. Its clock statistics are not sample-exact
+clocks for the final 256 dispatches, and are not used to convert timings into
+cycles. Quarter medians detect within-run drift; repeat ranges expose
+between-process variation. Dynamic clocks, rebuilt AS/pipelines and cache state
+remain possible confounders. A shrinking layout gap supports but cannot prove
+inter-warp latency hiding without corroborating scheduler/occupancy evidence.
