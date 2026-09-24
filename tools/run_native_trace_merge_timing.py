@@ -8,6 +8,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import statistics
@@ -68,19 +69,33 @@ def main():
     parser.add_argument("--scenes", type=int, nargs="+", default=[5, 9, 10])
     parser.add_argument("--masks", type=int, nargs="+", default=[8, 16, 24])
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--expected-device", default="NVIDIA GeForce RTX 4090")
+    parser.add_argument("--warmups", type=int, default=64)
+    parser.add_argument("--ray-ndc", default="0,0")
     args = parser.parse_args()
     if args.repeats < 1 or any(m < 1 or m > 31 for m in args.masks):
         parser.error("positive repeats and masks 1..31 required")
+    if not 0 <= args.warmups <= 32768:
+        parser.error("warmups must be 0..32768")
+    try:
+        coordinates = [float(v) for v in args.ray_ndc.split(',')]
+        if len(coordinates) != 2 or any(not math.isfinite(v) or abs(v) > 1 for v in coordinates):
+            raise ValueError()
+    except ValueError:
+        parser.error("ray-ndc must be finite x,y in [-1,1]")
     binary = args.binary.resolve()
     out = args.output_dir.resolve()
-    out.mkdir(parents=True, exist_ok=True)
-    if (out / "summary.json").exists():
-        parser.error("output directory already contains a summary; use a fresh directory")
+    out.mkdir(parents=True, exist_ok=False)
     env = os.environ.copy()
-    for key in ("LD_PRELOAD", "VULKAN_SIM_WORKLOAD_MANIFEST", "RT_COHORT_NGFX_CAPTURE"):
-        env.pop(key, None)
+    for key in list(env):
+        if key.startswith("RT_COHORT_") or key in ("LD_PRELOAD", "VULKAN_SIM_WORKLOAD_MANIFEST"):
+            env.pop(key, None)
     env["VK_ICD_FILENAMES"] = "/usr/share/vulkan/icd.d/nvidia_icd.json"
-    result = {"schema": "native_trace_merge_timing_v1", "warmups": 64,
+    env["RT_COHORT_WARMUPS"] = str(args.warmups)
+    env["RT_COHORT_TIMING_BATCH"] = "1"
+    env["RT_COHORT_RAY_NDC"] = args.ray_ndc
+    result = {"schema": "native_trace_merge_timing_v1", "warmups": args.warmups,
+              "expected_device": args.expected_device, "ray_ndc": coordinates,
               "timed_dispatches_per_run": 256, "launch": [32, 1, 1],
               "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
               "scope": "GPU dispatch plus common timestamp synchronization overhead; warm cache; not SM cycles",
@@ -104,7 +119,7 @@ def main():
                             "--shader-type", str(VARIANTS[variant])], cwd=binary.parent,
                             env=env, stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=180)
                     after = gpu_snapshot()
-                    if "NVIDIA GeForce RTX 4090" not in log.read_text():
+                    if args.expected_device not in log.read_text():
                         raise RuntimeError("Unexpected device")
                     signature = validate_output(output, variant, mask)
                     key = (scene, mask)

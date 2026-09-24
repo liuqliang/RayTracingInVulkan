@@ -1,12 +1,46 @@
 import csv
+import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+import run_native_trace_merge_timing as runner
 
 from run_native_trace_merge_timing import read_timing, validate_output
 
 
 class TimingTests(unittest.TestCase):
+    def test_campaign_parameters_and_rotated_variants(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            binary = base / 'binary'
+            binary.write_bytes(b'test')
+            out = base / 'out'
+            shaders = []
+            def execute(command, **kwargs):
+                env = kwargs['env']
+                self.assertEqual(env['RT_COHORT_RAY_NDC'], '0.075,0')
+                self.assertEqual(env['RT_COHORT_WARMUPS'], '8192')
+                self.assertEqual(env['RT_COHORT_TIMING_BATCH'], '1')
+                self.assertNotIn('RT_COHORT_NGFX_CAPTURE', env)
+                shaders.append(int(command[-1]))
+                kwargs['stdout'].write('NVIDIA GeForce RTX 5060')
+            argv = ['probe', '--binary', str(binary), '--output-dir', str(out),
+                    '--scenes', '10', '--masks', '16', '--expected-device',
+                    'NVIDIA GeForce RTX 5060', '--ray-ndc', '0.075,0', '--warmups', '8192']
+            with patch('sys.argv', argv), patch.object(runner.subprocess, 'run', side_effect=execute), \
+                 patch.object(runner, 'gpu_snapshot', return_value='idle'), \
+                 patch.object(runner, 'validate_output', return_value=[(0, 0, 1, 2)]), \
+                 patch.object(runner, 'read_timing', return_value={'median_ns': 100}), \
+                 patch.dict(os.environ, {'RT_COHORT_TIMING_BATCH': '16', 'RT_COHORT_NGFX_CAPTURE': '1'}):
+                runner.main()
+            self.assertEqual(shaders, [28,30,31,30,31,28,31,28,30])
+            summary = json.loads((out / 'summary.json').read_text())
+            self.assertEqual(summary['ray_ndc'], [.075,0])
+            self.assertEqual(summary['warmups'], 8192)
+            self.assertEqual(len(summary['runs']), 9)
+
     def test_reject_batch_diagnostic(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "batch.csv"
