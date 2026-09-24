@@ -12,6 +12,8 @@
 #include "Vulkan/SwapChain.hpp"
 #include "Vulkan/Window.hpp"
 #include <chrono>
+#include <cmath>
+#include <cstdlib>
 #include <cctype>
 #include <ctime>
 #include <filesystem>
@@ -114,6 +116,22 @@ Assets::UniformBufferObject RayTracer::GetUniformBufferObject(const VkExtent2D e
 	ubo.Projection[1][1] *= -1; // Inverting Y for Vulkan, https://matthewwellings.com/blog/the-new-vulkan-coordinate-system/
 	ubo.ModelViewInverse = glm::inverse(ubo.ModelView);
 	ubo.ProjectionInverse = glm::inverse(ubo.Projection);
+	// Native probe only: move the fixed centre ray without changing shader CFG.
+	if (const char* direction = std::getenv("RT_COHORT_RAY_NDC"))
+	{
+		if (!Vulkan::RayTracing::IsCohortProbeShaderType(userSettings_.ShaderType) &&
+			!Vulkan::RayTracing::IsImageProbeShaderType(userSettings_.ShaderType))
+			throw std::invalid_argument("RT_COHORT_RAY_NDC requires a cohort/image probe");
+		std::istringstream input(direction);
+		float x = 0, y = 0;
+		char comma = 0;
+		if (!(input >> x >> comma >> y) || comma != ',' ||
+			!std::isfinite(x) || !std::isfinite(y) || std::abs(x) > 1 || std::abs(y) > 1)
+			throw std::invalid_argument("RT_COHORT_RAY_NDC must be finite x,y in [-1,1]");
+		input >> std::ws;
+		if (!input.eof()) throw std::invalid_argument("RT_COHORT_RAY_NDC has trailing text");
+		ubo.ProjectionInverse[3] += x * ubo.ProjectionInverse[0] + y * ubo.ProjectionInverse[1];
+	}
 	ubo.LightPosition = init.LightPosition;
 	ubo.LightRadius = init.LightRadius;
 	ubo.Aperture = userSettings_.Aperture;

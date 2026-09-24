@@ -257,6 +257,7 @@ def run_case(
     work_bounces: int,
     timeout: int,
     probe: str = "trace_work",
+    expected_device: str = "NVIDIA GeForce RTX 4090",
 ) -> dict[str, object]:
     stem = f"scene{scene}_{order}_mask{trace_lanes:02d}_run{repetition:02d}"
     csv_path = output_dir / f"{stem}.csv"
@@ -292,7 +293,7 @@ def run_case(
     if result.returncode != 0:
         raise RuntimeError(f"{stem}: RayTracer exited with {result.returncode}; see {log_path}")
     log_text = log_path.read_text(encoding="utf-8", errors="replace")
-    if "NVIDIA GeForce RTX 4090" not in log_text or "Saved cohort probe:" not in log_text:
+    if expected_device not in log_text or "Saved cohort probe:" not in log_text:
         raise RuntimeError(f"{stem}: native NVIDIA probe markers missing; see {log_path}")
     summary = (
         summarize_run(csv_path, trace_lanes)
@@ -317,6 +318,7 @@ def main() -> int:
     parser.add_argument("--icd", type=Path,
                         default=Path("/usr/share/vulkan/icd.d/nvidia_icd.json"))
     parser.add_argument("--scene", type=int, default=5)
+    parser.add_argument("--expected-device", default="NVIDIA GeForce RTX 4090")
     parser.add_argument("--probe", choices=("trace_work", "multi_trace"),
                         default="trace_work")
     parser.add_argument("--masks", type=parse_masks, default=parse_masks("1,4,8,16,24,31"))
@@ -348,7 +350,7 @@ def main() -> int:
             for repetition in range(args.repetitions):
                 run = run_case(
                     binary, output_dir, icd, args.scene, order, trace_lanes,
-                    repetition, args.work_bounces, args.timeout, args.probe,
+                    repetition, args.work_bounces, args.timeout, args.probe, args.expected_device,
                 )
                 runs.append(run)
                 suffix = (
@@ -421,7 +423,7 @@ def main() -> int:
             else "A second divergent TraceRay cohort can enter its TraceRay call before "
             "the first cohort reaches Miss or ClosestHit."
         ),
-        "device": "NVIDIA GeForce RTX 4090",
+        "device": args.expected_device,
         "scene": args.scene,
         "work_bounces": args.work_bounces if args.probe == "trace_work" else None,
         "clock_scope": "Device",
