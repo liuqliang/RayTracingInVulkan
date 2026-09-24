@@ -12,6 +12,24 @@ The default 1024x1024 launch has 1,048,576 invocations. `--bounces 1` generates 
 
 ## Reproduce
 
+### Optional timestamp-granularity diagnostic (2026-09-24)
+
+`RT_COHORT_TIMING_BATCH=16` records 256 timestamp pairs, each around 16
+dispatches rather than one. Warmups are unchanged and the existing inter-dispatch
+write/write memory barriers remain. The start-timestamp execution barrier occurs
+once per batch, not once per dispatch. Thus this measures amortized batch cost,
+not an identical latency experiment with a more precise clock: both timestamp
+overhead and command-stream serialization can change. Divide `duration_ns` by
+the explicit CSV `dispatch_count` only in a separate diagnostic analyzer.
+Default/unset or `1` preserves the original one-pair-per-dispatch behavior;
+other values fail. Normal timing readers reject batch rows; the scale runner
+clears the diagnostic environment variable. Do not merge batch results into
+the original sweep or call them pure RTcore latency.
+
+The existing opt-in `RT_COHORT_NGFX_CAPTURE=1` delimiter now also covers image
+probes. Capture/profiler runs must be separate from native timing runs. No shader
+instrumentation is added by either host-side switch.
+
 ```sh
 cmake -S . -B build/linux
 cmake --build build/linux -j 12

@@ -7,6 +7,15 @@ from run_native_trace_merge_timing import read_timing, validate_output
 
 
 class TimingTests(unittest.TestCase):
+    def test_reject_batch_diagnostic(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "batch.csv"
+            path.write_text("duration_ns,dispatch_count\n" + "160,16\n" * 256)
+            with self.assertRaises(RuntimeError):
+                read_timing(path)
+            path.write_text("duration_ns,dispatch_count\n" + "160,1\n" * 256)
+            self.assertEqual(read_timing(path)["median_ns"], 160)
+
     def test_timing_rejects_partial_and_zero(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "times.csv"

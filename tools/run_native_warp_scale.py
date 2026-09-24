@@ -79,7 +79,7 @@ def main():
         p.error('require one matching GPU, an existing ICD and positive timeout')
     gpu_snapshot()
     env = os.environ.copy()
-    for k in ['LD_PRELOAD','VULKAN_SIM_WORKLOAD_MANIFEST','RT_COHORT_NGFX_CAPTURE']:
+    for k in ['LD_PRELOAD','VULKAN_SIM_WORKLOAD_MANIFEST','RT_COHORT_NGFX_CAPTURE','RT_COHORT_TIMING_BATCH']:
         env.pop(k, None)
     env['VK_ICD_FILENAMES'] = str(a.icd.resolve())
     env['VK_DRIVER_FILES'] = str(a.icd.resolve())

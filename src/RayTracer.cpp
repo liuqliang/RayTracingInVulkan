@@ -235,7 +235,8 @@ void RayTracer::DrawFrame()
 	const bool sampleBudgetReached = totalNumberOfSamples_ >= userSettings_.MaxNumberOfSamples;
 
 	const bool nsightCapture =
-		Vulkan::RayTracing::IsCohortProbeShaderType(userSettings_.ShaderType) &&
+		(Vulkan::RayTracing::IsCohortProbeShaderType(userSettings_.ShaderType) ||
+		 Vulkan::RayTracing::IsImageProbeShaderType(userSettings_.ShaderType)) &&
 		Vulkan::RayTracing::BeginCohortProbeNsightCapture();
 	try
 	{

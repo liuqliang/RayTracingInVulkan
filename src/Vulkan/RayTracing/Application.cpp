@@ -310,6 +310,13 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
 		(IsCohortProbeShaderType(GetShaderType()) || IsImageProbeShaderType(GetShaderType()));
 	if (timed)
 	{
+		if (const char* batch = std::getenv("RT_COHORT_TIMING_BATCH"))
+		{
+			const std::string value(batch);
+			if (value != "1" && value != "16")
+				Throw(std::invalid_argument("RT_COHORT_TIMING_BATCH must be 1 or 16"));
+			cohortTimingBatch_ = value == "16" ? 16u : 1u;
+		}
 		if (cohortTimingPool_ != VK_NULL_HANDLE)
 			Throw(std::runtime_error("cohort timing requires a single frame"));
 		VkPhysicalDeviceProperties properties{};
@@ -343,7 +350,7 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
 			warmups = static_cast<uint32_t>(count);
 		}
 	}
-	const uint32_t dispatches = timed ? warmups + CohortTimingSamples : 1u;
+	const uint32_t dispatches = timed ? warmups + CohortTimingSamples * cohortTimingBatch_ : 1u;
 	for (uint32_t i = 0; i < dispatches; ++i)
 	{
 		if (i != 0)
@@ -355,22 +362,22 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
 			vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
 				VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
 		}
-		if (timed && i >= warmups)
+		if (timed && i >= warmups && (i - warmups) % cohortTimingBatch_ == 0)
 		{
 			// Drain preceding work before the start timestamp, and prevent the
 			// next dispatch from running ahead of that timestamp. The measured
 			// interval includes this identical execution-barrier cost in all modes.
 			vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-				cohortTimingPool_, (i - warmups) * 2);
+				cohortTimingPool_, ((i - warmups) / cohortTimingBatch_) * 2);
 			vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
 				VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 0, nullptr);
 		}
 		deviceProcedures_->vkCmdTraceRaysKHR(commandBuffer,
 			&raygenShaderBindingTable, &missShaderBindingTable, &hitShaderBindingTable, &callableShaderBindingTable,
 			extent.width, traceHeight, 1);
-		if (timed && i >= warmups)
+		if (timed && i >= warmups && (i - warmups + 1) % cohortTimingBatch_ == 0)
 			vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-				cohortTimingPool_, (i - warmups) * 2 + 1);
+				cohortTimingPool_, ((i - warmups) / cohortTimingBatch_) * 2 + 1);
 	}
 	printf("RTV: (%d x %d x 1) SBT raygen %p, miss %p, hit %p, callable %p\n", extent.width, traceHeight, &raygenShaderBindingTable, &missShaderBindingTable, &hitShaderBindingTable, &callableShaderBindingTable);
 
@@ -681,13 +688,13 @@ void Application::SaveCohortTiming()
 		Throw(std::runtime_error("cannot read cohort timestamps"));
 	std::ofstream output(std::getenv("RT_COHORT_TIMING_OUTPUT"));
 	if (!output) Throw(std::runtime_error("cannot open cohort timing output"));
-	output << "sample,start_tick,end_tick,duration_ns,timestamp_period_ns,valid_bits\n";
+	output << "sample,start_tick,end_tick,duration_ns,timestamp_period_ns,valid_bits,dispatch_count\n";
 	const uint64_t mask = cohortTimestampBits_ >= 64 ? ~uint64_t(0) :
 		(uint64_t(1) << cohortTimestampBits_) - 1;
 	for (uint32_t i = 0; i < CohortTimingSamples; ++i)
 		output << i << ',' << ticks[2*i] << ',' << ticks[2*i+1] << ','
 			<< double((ticks[2*i+1] - ticks[2*i]) & mask) * cohortTimestampPeriod_
-			<< ',' << cohortTimestampPeriod_ << ',' << cohortTimestampBits_ << '\n';
+			<< ',' << cohortTimestampPeriod_ << ',' << cohortTimestampBits_ << ',' << cohortTimingBatch_ << '\n';
 	if (!output) Throw(std::runtime_error("cannot write cohort timing output"));
 	std::cout << "Saved cohort GPU timing" << std::endl;
 }

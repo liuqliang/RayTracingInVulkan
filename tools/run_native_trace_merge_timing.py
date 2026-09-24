@@ -32,6 +32,8 @@ def read_timing(path):
     with path.open() as stream:
         rows = list(csv.DictReader(stream))
     values = [float(r["duration_ns"]) for r in rows]
+    if any(int(r.get("dispatch_count", "1")) != 1 for r in rows):
+        raise RuntimeError("Batched diagnostic timing is not single-dispatch timing: " + str(path))
     if len(values) != 256 or any(v <= 0 for v in values):
         raise RuntimeError("Invalid timestamp sample count/duration: " + str(path))
     ordered = sorted(values)

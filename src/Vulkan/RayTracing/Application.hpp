@@ -48,6 +48,7 @@ namespace Vulkan::RayTracing
 		static constexpr uint32_t CohortTimingSamples = 256;
 		float cohortTimestampPeriod_ = 0;
 		uint32_t cohortTimestampBits_ = 0;
+		uint32_t cohortTimingBatch_ = 1;
 
 		void CreateBottomLevelStructures(VkCommandBuffer commandBuffer);
 		void CreateTopLevelStructures(VkCommandBuffer commandBuffer);
