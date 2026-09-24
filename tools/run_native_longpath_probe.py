@@ -41,7 +41,8 @@ def main():
             raise RuntimeError('Resume requires a failed campaign')
         for row in state['runs']:
             analyze = summarize_run if row['probe'] == 'trace_work' else summarize_multi_trace_run
-            measured = analyze(Path(row['csv']), 16)
+            # Status JSON stores tuples as lists (e.g. boundary SM/warp pairs).
+            measured = json.loads(json.dumps(analyze(Path(row['csv']), 16)))
             if any(row.get(k) != v for k, v in measured.items()):
                 raise RuntimeError('Saved result differs from raw evidence: ' + row['csv'])
             if not Path(row['log']).is_file():

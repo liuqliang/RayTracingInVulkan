@@ -33,12 +33,12 @@ class CampaignTest(unittest.TestCase):
                 log.write_text('log')
                 return dict(csv=str(csv), log=str(log), probe=probe, order=order,
                             repetition=repeat, observed_order='serial',
-                            trace_begin_to_boundary_mean=100)
+                            trace_begin_to_boundary_mean=100, boundary_locations=[(0, 3)])
 
             with patch.object(campaign, 'run_case', side_effect=run), \
                  patch.object(campaign, 'gpu_snapshot', return_value='idle'), \
-                 patch.object(campaign, 'summarize_run', return_value={}), \
-                 patch.object(campaign, 'summarize_multi_trace_run', return_value={}):
+                 patch.object(campaign, 'summarize_run', return_value={'boundary_locations': [(0, 3)]}), \
+                 patch.object(campaign, 'summarize_multi_trace_run', return_value={'boundary_locations': [(0, 3)]}):
                 with patch('sys.argv', argv), self.assertRaisesRegex(RuntimeError, 'injected'):
                     campaign.main()
                 prior = json.loads((out / 'status.json').read_text())
