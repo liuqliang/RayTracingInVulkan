@@ -60,6 +60,9 @@ def main():
     sizes.add_argument('--dense', action='store_true', help='22 scale points from 1 to 1024 logical warps')
     p.add_argument('--repeats', type=int, default=3)
     p.add_argument('--warmups', type=int, default=8192)
+    p.add_argument('--expected-device', default='NVIDIA GeForce RTX 4090')
+    p.add_argument('--icd', type=Path, default=Path('/usr/share/vulkan/icd.d/nvidia_icd.json'))
+    p.add_argument('--timeout', type=int, default=240)
     a = p.parse_args()
     a.warps = DENSE_WARPS if a.dense else (a.warps or [1,4,16,64,256,1024,32768])
     if not 0 <= a.warmups <= 32768 or a.repeats < 1:
@@ -70,13 +73,19 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     if list(out.iterdir()):
         p.error('use an empty output directory')
+    devices = subprocess.check_output(['nvidia-smi', '--query-gpu=name',
+                                      '--format=csv,noheader'], text=True).strip().splitlines()
+    if devices != [a.expected_device] or not a.icd.is_file() or a.timeout <= 0:
+        p.error('require one matching GPU, an existing ICD and positive timeout')
     gpu_snapshot()
     env = os.environ.copy()
     for k in ['LD_PRELOAD','VULKAN_SIM_WORKLOAD_MANIFEST','RT_COHORT_NGFX_CAPTURE']:
         env.pop(k, None)
-    env['VK_ICD_FILENAMES'] = '/usr/share/vulkan/icd.d/nvidia_icd.json'
+    env['VK_ICD_FILENAMES'] = str(a.icd.resolve())
+    env['VK_DRIVER_FILES'] = str(a.icd.resolve())
     env['RT_COHORT_WARMUPS'] = str(a.warmups)
     result = {"schema": "native_warp_scale_v1", "scene": a.scene, "warmups": a.warmups,
+              "expected_device": a.expected_device, "icd": str(a.icd.resolve()), "timeout": a.timeout,
               "ray_distribution": "same camera-center ray", "group_a_lanes": 16,
               "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(), "runs": [], "aggregate": []}
     references = {}
@@ -103,13 +112,13 @@ def main():
                             subprocess.run([str(binary),'--scene',str(a.scene),'--width',str(width),
                                 '--height',str(height),'--samples','1','--max-samples','1','--bounces','0',
                                 '--shadowrays','16','--shader-type',str(shader)], cwd=binary.parent, env=env,
-                                stdout=log, stderr=subprocess.STDOUT, check=True, timeout=240)
+                                stdout=log, stderr=subprocess.STDOUT, check=True, timeout=a.timeout)
                     finally:
                         tracker.terminate()
                         tracker.wait(timeout=10)
                 after = gpu_snapshot()
                 log = logpath.read_text()
-                if 'NVIDIA GeForce RTX 4090' not in log or f'warmups={a.warmups}' not in log:
+                if a.expected_device not in log or f'warmups={a.warmups}' not in log:
                     raise RuntimeError('Unexpected device/warmup configuration')
                 data = image.read_bytes()
                 signature = validate_image(data, width, height)
