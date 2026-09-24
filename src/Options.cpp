@@ -67,6 +67,9 @@ Options::Options(const int argc, const char* argv[])
 		Throw(std::out_of_range("scene index is too large"));
 	}
 
+	if (ShaderType == 35 && (SceneIndex != 34 || Width != 32 || Height != 1 ||
+		Samples != 1 || MaxSamples != 1))
+		Throw(std::invalid_argument("dual AnyHit requires scene 34, 32x1, samples/max-samples 1"));
 	if (PresentMode > 3)
 	{
 		Throw(std::out_of_range("invalid present mode"));

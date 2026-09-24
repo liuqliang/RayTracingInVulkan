@@ -46,6 +46,7 @@ namespace Vulkan::RayTracing
 		uint32_t RayGenShaderIndex() const { return rayGenIndex_; }
 		uint32_t MissShaderIndex() const { return missIndex_; }
 		uint32_t TriangleHitGroupIndex() const { return triangleHitGroupIndex_; }
+		uint32_t SecondTriangleHitGroupIndex() const { return secondTriangleHitGroupIndex_; }
 		const std::vector<uint32_t>& CallableShaderIndexes() const { return callableGroupIndexes_; }
 		#ifdef USE_PROCEDURALS
 		uint32_t ProceduralHitGroupIndex() const { return proceduralHitGroupIndex_; }
@@ -69,6 +70,7 @@ namespace Vulkan::RayTracing
 		uint32_t rayGenIndex_;
 		uint32_t missIndex_;
 		uint32_t triangleHitGroupIndex_;
+		uint32_t secondTriangleHitGroupIndex_ = VK_SHADER_UNUSED_KHR;
 		std::vector<uint32_t> callableGroupIndexes_;
 		#ifdef USE_PROCEDURALS
 		uint32_t proceduralHitGroupIndex_;

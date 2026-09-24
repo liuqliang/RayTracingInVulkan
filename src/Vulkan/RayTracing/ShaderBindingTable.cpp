@@ -98,8 +98,12 @@ ShaderBindingTable::ShaderBindingTable(
 
 	// Generate the table.
 	const uint32_t handleSize = rayTracingProperties.ShaderGroupHandleSize();
-	const size_t groupCount = rayGenPrograms.size() + missPrograms.size() +
-		hitGroups.size() + callablePrograms.size();
+	// SBT record count is not pipeline group count. Records may select a
+	// sparse subset (or repeat a group), so fetch through the largest index.
+	size_t groupCount = 0;
+	for (const auto* entries : {&rayGenPrograms, &missPrograms, &hitGroups, &callablePrograms})
+		for (const auto& entry : *entries)
+			groupCount = std::max(groupCount, size_t(entry.GroupIndex) + 1);
 	std::vector<uint8_t> shaderHandleStorage(groupCount * handleSize);
 
 	printf("RTV: Get ray tracing shader group handles... group count: %ld; handle size: %d\n", groupCount, handleSize);

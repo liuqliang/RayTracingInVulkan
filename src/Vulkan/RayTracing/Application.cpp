@@ -194,11 +194,14 @@ void Application::CreateSwapChain()
 	const std::vector<ShaderBindingTable::Entry> rayGenPrograms = { {rayTracingPipeline_->RayGenShaderIndex(), {}} };
 	const std::vector<ShaderBindingTable::Entry> missPrograms = { {rayTracingPipeline_->MissShaderIndex(), {}} };
 #ifdef USE_PROCEDURALS
-	const std::vector<ShaderBindingTable::Entry> hitGroups = { {rayTracingPipeline_->TriangleHitGroupIndex(), {}},{rayTracingPipeline_->ProceduralHitGroupIndex(), {}}, {rayTracingPipeline_->ProceduralCubeHitGroupIndex(), {}}, {rayTracingPipeline_->ProceduralCylinderHitGroupIndex(), {}}/*, {rayTracingPipeline_->ProceduralMandelbulbHitGroupIndex(), {}}*/ };
+	std::vector<ShaderBindingTable::Entry> hitGroups = { {rayTracingPipeline_->TriangleHitGroupIndex(), {}},{rayTracingPipeline_->ProceduralHitGroupIndex(), {}}, {rayTracingPipeline_->ProceduralCubeHitGroupIndex(), {}}, {rayTracingPipeline_->ProceduralCylinderHitGroupIndex(), {}}/*, {rayTracingPipeline_->ProceduralMandelbulbHitGroupIndex(), {}}*/ };
 #else
-	const std::vector<ShaderBindingTable::Entry> hitGroups = { {rayTracingPipeline_->TriangleHitGroupIndex(), {}} };
+	std::vector<ShaderBindingTable::Entry> hitGroups = { {rayTracingPipeline_->TriangleHitGroupIndex(), {}} };
 #endif
 	std::vector<ShaderBindingTable::Entry> callablePrograms;
+	if (GetShaderType() == 35)
+		hitGroups = {{rayTracingPipeline_->TriangleHitGroupIndex(), {}},
+			{rayTracingPipeline_->SecondTriangleHitGroupIndex(), {}}};
 	for (const uint32_t groupIndex : rayTracingPipeline_->CallableShaderIndexes())
 	{
 		callablePrograms.push_back({groupIndex, {}});
@@ -492,7 +495,9 @@ void Application::CreateTopLevelStructures(VkCommandBuffer commandBuffer)
 	for (const auto& model : scene.Models())
 	{
 		int hitGroupID;
-		if (model.Procedural())
+		if (GetShaderType() == 35)
+			hitGroupID = static_cast<int>(instanceId);
+		else if (model.Procedural())
 			hitGroupID = 1;
 		else if (model.ProceduralCube())
 			hitGroupID = 2;

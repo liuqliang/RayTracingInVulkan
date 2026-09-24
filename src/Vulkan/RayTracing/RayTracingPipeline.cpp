@@ -216,6 +216,7 @@ RayTracingPipeline::RayTracingPipeline(
 	ShaderModule* rayGenShader; 
 	ShaderModule* closestHitShader;
 	ShaderModule* anyhitShader = NULL;
+	std::unique_ptr<ShaderModule> secondAnyhitShader;
 	std::vector<ShaderModule*> callableShaders;
 	const char* missShaderPath = "../assets/shaders/RayTracing.rmiss.spv";
 	const char* proceduralClosestHitPath = "../assets/shaders/RayTracing.Procedural.rchit.spv";
@@ -434,6 +435,13 @@ RayTracingPipeline::RayTracingPipeline(
 				? "../assets/shaders/TraceCohortProbeImageInstrumented.rchit.spv"
 				: "../assets/shaders/TraceCohortProbeImageClean.rchit.spv";
 			break;
+		case 35:
+			rayGenShader = new ShaderModule(device, "../assets/shaders/DualAnyHit.rgen.spv");
+			closestHitShader = new ShaderModule(device, "../assets/shaders/DualAnyHit.rchit.spv");
+			missShaderPath = "../assets/shaders/DualAnyHit.rmiss.spv";
+			anyhitShader = new ShaderModule(device, "../assets/shaders/DualAnyHitA.rahit.spv");
+			secondAnyhitShader = std::make_unique<ShaderModule>(device, "../assets/shaders/DualAnyHitB.rahit.spv");
+			break;
 		default:
 			printf("Unrecognized shader type: %d\n", shaderType);
 			break;
@@ -476,6 +484,12 @@ RayTracingPipeline::RayTracingPipeline(
 		);
 	}
 
+	uint32_t secondAnyhitStageIndex = VK_SHADER_UNUSED_KHR;
+	if (secondAnyhitShader) {
+		secondAnyhitStageIndex = static_cast<uint32_t>(shaderStages.size());
+		shaderStages.push_back(secondAnyhitShader->CreateShaderStage(VK_SHADER_STAGE_ANY_HIT_BIT_KHR));
+		printf("RTV: Dual AnyHit stage A=%u B=%u\n", anyhitStageIndex, secondAnyhitStageIndex);
+	}
 	std::vector<uint32_t> callableStageIndexes;
 	for (ShaderModule* callableShader : callableShaders) {
 		callableStageIndexes.push_back(static_cast<uint32_t>(shaderStages.size()));
@@ -577,6 +591,12 @@ RayTracingPipeline::RayTracingPipeline(
 		#endif
 	};
 
+	if (secondAnyhitShader) {
+		auto secondGroup = triangleHitGroupInfo;
+		secondGroup.anyHitShader = secondAnyhitStageIndex;
+		secondTriangleHitGroupIndex_ = static_cast<uint32_t>(groups.size());
+		groups.push_back(secondGroup);
+	}
 	for (const uint32_t callableStageIndex : callableStageIndexes) {
 		VkRayTracingShaderGroupCreateInfoKHR callableGroupInfo = {};
 		callableGroupInfo.sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR;

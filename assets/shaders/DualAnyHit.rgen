@@ -1,0 +1,18 @@
+#version 460
+#extension GL_EXT_ray_tracing : require
+layout(binding=0, set=0) uniform accelerationStructureEXT Scene;
+layout(binding=2, rgba32f) uniform image2D OutputImage;
+layout(location=0) rayPayloadEXT vec4 state;
+void main()
+{
+    bool groupA = (gl_LaunchIDEXT.x % 32u) < 16u;
+    vec3 origin = vec3(groupA ? -2.0 : 2.0, 0.0, -2.0);
+    state = vec4(0);
+    traceRayEXT(Scene, gl_RayFlagsNoOpaqueEXT, 0xff, 0, 0, 0,
+                origin, 0.001, vec3(0,0,1), 10.0, 0);
+    bool valid = state.x == (groupA ? 101.0 : 202.0) && state.y == 1.0 &&
+                 state.z == (groupA ? 1.0 : 2.0) && state.w == 1.0;
+    imageStore(OutputImage, ivec2(gl_LaunchIDEXT.xy),
+               valid ? vec4(groupA ? 1.0 : 0.0, groupA ? 0.0 : 1.0, 0, 1)
+                     : vec4(0,0,1,1));
+}

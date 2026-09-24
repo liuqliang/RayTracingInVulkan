@@ -276,7 +276,7 @@ void RayTracer::DrawFrame()
 		{
 			Device().WaitIdle();
 			SaveCohortTiming();
-			if (Vulkan::RayTracing::IsImageProbeShaderType(userSettings_.ShaderType))
+			if (Vulkan::RayTracing::IsImageProbeShaderType(userSettings_.ShaderType) || userSettings_.ShaderType == 35)
 			{
 				SaveImageProbe();
 			}

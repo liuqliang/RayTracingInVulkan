@@ -101,8 +101,26 @@ const std::vector<std::pair<std::string, std::function<SceneAssets (SceneList::C
 	{"Reflection Cornell Box & Lucy", ReflectiveCornellBoxLucy}, // REF
 	{"Bathroom", Bathroom}, // BATH
 	{"Chestnut", Chestnut}, // CHSNT
-	{"KHR Procedural Validation", KHRProceduralValidation}
+	{"KHR Procedural Validation", KHRProceduralValidation},
+	{"Dual AnyHit Validation", DualAnyHitValidation}
 };
+
+SceneAssets SceneList::DualAnyHitValidation(CameraInitialSate& camera)
+{
+	camera.ModelView = lookAt(vec3(0, 0, -2), vec3(0), vec3(0, 1, 0));
+	camera.FieldOfView = 45;
+	camera.Aperture = 0;
+	camera.FocusDistance = 2;
+	camera.ControlSpeed = 1;
+	camera.GammaCorrection = false;
+	camera.HasSky = false;
+	camera.LightPosition = vec3(0);
+	camera.LightRadius = 0;
+	std::vector<Model> models;
+	models.push_back(Model::LoadModel("../assets/models/DualAnyHitA.obj"));
+	models.push_back(Model::LoadModel("../assets/models/DualAnyHitB.obj"));
+	return std::make_tuple(std::move(models), std::vector<Texture>());
+}
 
 SceneAssets SceneList::KHRProceduralValidation(CameraInitialSate& camera)
 {
