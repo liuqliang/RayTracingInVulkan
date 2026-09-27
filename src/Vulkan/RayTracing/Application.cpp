@@ -379,7 +379,7 @@ void Application::CreateTopLevelStructures(VkCommandBuffer commandBuffer)
 			hitGroupID = 0;
 
 		instances.push_back(TopLevelAccelerationStructure::CreateInstance(
-			bottomAs_[instanceId], glm::mat4(1), instanceId, hitGroupID));
+			bottomAs_[instanceId], model.InstanceTransform(), instanceId, hitGroupID));
 
 		/*instances.push_back(TopLevelAccelerationStructure::CreateInstance(
 			bottomAs_[instanceId], glm::mat4(1), instanceId, model.Procedural() ? 1 : 0));*/

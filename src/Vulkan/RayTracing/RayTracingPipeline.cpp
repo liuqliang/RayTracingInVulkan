@@ -376,6 +376,40 @@ RayTracingPipeline::RayTracingPipeline(
 			rayGenShader = new ShaderModule(device, "../assets/shaders/TraceSaveBatchPressure.rgen.spv");
 			closestHitShader = new ShaderModule(device, "../assets/shaders/TracePressure.rchit.spv");
 			break;
+		case 26:
+			printf("RTV: Using equal-distance procedural accept semantics.\n");
+			rayGenShader = new ShaderModule(device, "../assets/shaders/TraceSemantic.rgen.spv");
+			closestHitShader = new ShaderModule(device, "../assets/shaders/TraceEqual.rchit.spv");
+			anyhitShader = new ShaderModule(device, "../assets/shaders/TraceEqualAccept.rahit.spv");
+			missShaderPath = "../assets/shaders/TraceSemantic.rmiss.spv";
+			proceduralClosestHitPath = "../assets/shaders/TraceEqual.rchit.spv";
+			proceduralIntersectionPath = "../assets/shaders/TraceEqual.rint.spv";
+			break;
+		case 27:
+			printf("RTV: Using equal-distance procedural ignore semantics.\n");
+			rayGenShader = new ShaderModule(device, "../assets/shaders/TraceSemantic.rgen.spv");
+			closestHitShader = new ShaderModule(device, "../assets/shaders/TraceEqual.rchit.spv");
+			anyhitShader = new ShaderModule(device, "../assets/shaders/TraceEqualIgnoreSecond.rahit.spv");
+			missShaderPath = "../assets/shaders/TraceSemantic.rmiss.spv";
+			proceduralClosestHitPath = "../assets/shaders/TraceEqual.rchit.spv";
+			proceduralIntersectionPath = "../assets/shaders/TraceEqual.rint.spv";
+			break;
+		case 28:
+			printf("RTV: Using equal-distance procedural terminate semantics.\n");
+			rayGenShader = new ShaderModule(device, "../assets/shaders/TraceSemantic.rgen.spv");
+			closestHitShader = new ShaderModule(device, "../assets/shaders/TraceEqual.rchit.spv");
+			anyhitShader = new ShaderModule(device, "../assets/shaders/TraceEqualTerminateSecond.rahit.spv");
+			missShaderPath = "../assets/shaders/TraceSemantic.rmiss.spv";
+			proceduralClosestHitPath = "../assets/shaders/TraceEqual.rchit.spv";
+			proceduralIntersectionPath = "../assets/shaders/TraceEqual.rint.spv";
+			break;
+		case 29:
+			printf("RTV: Using transformed multi-instance semantic validation.\n");
+			rayGenShader = new ShaderModule(device, "../assets/shaders/TraceSemantic.rgen.spv");
+			closestHitShader = new ShaderModule(device, "../assets/shaders/TraceInstance.rchit.spv");
+			anyhitShader = new ShaderModule(device, "../assets/shaders/TraceInstance.rahit.spv");
+			missShaderPath = "../assets/shaders/TraceSemantic.rmiss.spv";
+			break;
 		default:
 			printf("Unrecognized shader type: %d\n", shaderType);
 			break;
@@ -470,7 +504,8 @@ RayTracingPipeline::RayTracingPipeline(
 	// AnyHit workloads.  The legacy triangle AnyHit workloads (types 5-7)
 	// must not accidentally opt every procedural group into that candidate.
 	proceduralHitGroupInfo.anyHitShader =
-		(shaderType >= 17 && shaderType <= 19)
+		((shaderType >= 17 && shaderType <= 19) ||
+		 (shaderType >= 26 && shaderType <= 28))
 			? anyhitStageIndex : VK_SHADER_UNUSED_KHR;
 	proceduralHitGroupInfo.intersectionShader = 6;
 	proceduralHitGroupIndex_ = 3;

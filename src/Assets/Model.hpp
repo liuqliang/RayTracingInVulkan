@@ -20,6 +20,8 @@ namespace Assets
 		static Model LoadModel(const std::string& filename, std::vector<Texture>& sceneTextures, std::vector<CustomMaterial>& customMaterials);
 		static Model CreateCornellBox(const float scale);
 		static Model CreateSquare(const float scale);
+		static Model CreateTriangle(const glm::vec3& a, const glm::vec3& b,
+			const glm::vec3& c, const Material& material);
 		static Model CreateBox(const glm::vec3& p0, const glm::vec3& p1, const Material& material);
 		static Model CreateSphere(const glm::vec3& center, float radius, const Material& material, bool isProcedural);
 		static Model CreateCube(const glm::vec3& center, float radius, const Material& material, bool isProcedural);
@@ -38,6 +40,8 @@ namespace Assets
 		void SetMaterial(const Material& material, int index);
 		void SetAllMaterial(const Material& material);
 		void Transform(const glm::mat4& transform);
+		void SetInstanceTransform(const glm::mat4& transform) { instanceTransform_ = transform; }
+		const glm::mat4& InstanceTransform() const { return instanceTransform_; }
 
 		const std::vector<Vertex>& Vertices() const { return vertices_; }
 		const std::vector<uint32_t>& Indices() const { return indices_; }
@@ -66,6 +70,7 @@ namespace Assets
 		std::shared_ptr<const class Procedural> proceduralCube_;
 		std::shared_ptr<const class Procedural> proceduralCylinder_;
 		std::shared_ptr<const class Procedural> proceduralMandelbulb_;
+		glm::mat4 instanceTransform_{1.0f};
 	};
 
 }

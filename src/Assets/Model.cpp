@@ -360,6 +360,21 @@ Model Model::CreateSquare(const float scale)
 	);
 }
 
+Model Model::CreateTriangle(const vec3& a, const vec3& b, const vec3& c,
+	const Material& material)
+{
+	const vec3 normal = normalize(cross(b - a, c - a));
+	std::vector<Vertex> vertices =
+	{
+		Vertex{a, normal, vec2(0), 0},
+		Vertex{b, normal, vec2(0), 0},
+		Vertex{c, normal, vec2(0), 0},
+	};
+	std::vector<uint32_t> indices = {0, 1, 2};
+	return Model(std::move(vertices), std::move(indices),
+		std::vector<Material>{material}, nullptr);
+}
+
 Model Model::CreateBox(const vec3& p0, const vec3& p1, const Material& material)
 {
 	std::vector<Vertex> vertices = 

@@ -1,0 +1,32 @@
+#version 460
+#extension GL_EXT_ray_tracing : require
+
+layout(location = 0) rayPayloadInEXT vec3 Observation;
+hitAttributeEXT vec2 Attribute;
+
+void main()
+{
+    // A scalar error avoids a boolean bcsel in the research PTX backend while
+    // checking the same public world-space ray tuple after each BLAS return.
+    float worldRayError =
+        abs(gl_WorldRayOriginEXT.x) +
+        abs(gl_WorldRayOriginEXT.y) +
+        abs(gl_WorldRayOriginEXT.z + 2.0) +
+        abs(gl_WorldRayDirectionEXT.x) +
+        abs(gl_WorldRayDirectionEXT.y) +
+        abs(gl_WorldRayDirectionEXT.z - 1.0) +
+        abs(gl_RayTminEXT - 0.001);
+    float expectedCandidateT =
+        gl_InstanceCustomIndexEXT == 0u ? 2.0 : 5.0;
+    worldRayError += abs(gl_RayTmaxEXT - expectedCandidateT);
+    if (worldRayError > 0.0008) {
+        Observation = vec3(1.0, 0.0, 0.0);
+        terminateRayEXT;
+    }
+
+    Observation.x += float(gl_InstanceCustomIndexEXT + 1u) * 0.25;
+    Observation.y += 0.25;
+    if (gl_InstanceCustomIndexEXT == 0u) {
+        ignoreIntersectionEXT;
+    }
+}

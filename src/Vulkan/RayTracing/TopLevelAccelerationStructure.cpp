@@ -95,10 +95,16 @@ VkAccelerationStructureInstanceKHR TopLevelAccelerationStructure::CreateInstance
 	instance.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR; // Disable culling - more fine control could be provided by the application
 	instance.accelerationStructureReference = address;
 
-	// The instance.transform value only contains 12 values, corresponding to a 4x3 matrix,
-	// hence saving the last row that is anyway always (0,0,0,1).
-	// Since the matrix is row-major, we simply copy the first 12 values of the original 4x4 matrix
-	std::memcpy(&instance.transform, &transform, sizeof(instance.transform));
+	// GLM stores matrices column-major while Vulkan's instance transform is a
+	// row-major 3x4 object-to-world matrix. Convert explicitly so translation
+	// and non-uniform scale survive the ABI boundary.
+	for (uint32_t row = 0; row < 3; ++row)
+	{
+		for (uint32_t column = 0; column < 4; ++column)
+		{
+			instance.transform.matrix[row][column] = transform[column][row];
+		}
+	}
 
 	return instance;
 }

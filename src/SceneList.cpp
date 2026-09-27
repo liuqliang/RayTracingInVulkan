@@ -101,8 +101,39 @@ const std::vector<std::pair<std::string, std::function<SceneAssets (SceneList::C
 	{"Reflection Cornell Box & Lucy", ReflectiveCornellBoxLucy}, // REF
 	{"Bathroom", Bathroom}, // BATH
 	{"Chestnut", Chestnut}, // CHSNT
-	{"KHR Procedural Validation", KHRProceduralValidation}
+	{"KHR Procedural Validation", KHRProceduralValidation},
+	{"Semantic Multi Instance Validation", SemanticMultiInstanceValidation}
 };
+
+SceneAssets SceneList::SemanticMultiInstanceValidation(CameraInitialSate& camera)
+{
+	camera.ModelView = lookAt(vec3(0, 0, -2), vec3(0, 0, 0), vec3(0, 1, 0));
+	camera.FieldOfView = 45;
+	camera.Aperture = 0.0f;
+	camera.FocusDistance = 2.0f;
+	camera.ControlSpeed = 1.0f;
+	camera.GammaCorrection = false;
+	camera.HasSky = false;
+	camera.LightPosition = vec3(0);
+	camera.LightRadius = 0.0f;
+
+	auto nearInstance = Model::CreateTriangle(
+		vec3(-1, -1, 0), vec3(1, -1, 0), vec3(0, 1, 0),
+		Material::Lambertian(vec3(1.0f)));
+	nearInstance.SetInstanceTransform(scale(mat4(1), vec3(2.0f, 0.5f, 2.0f)));
+
+	auto farInstance = Model::CreateTriangle(
+		vec3(-1, -1, 0), vec3(1, -1, 0), vec3(0, 1, 0),
+		Material::Lambertian(vec3(1.0f)));
+	farInstance.SetInstanceTransform(
+		translate(mat4(1), vec3(0, 0, 3.0f)) *
+		scale(mat4(1), vec3(0.5f, 2.0f, 0.5f)));
+
+	std::vector<Model> models;
+	models.push_back(std::move(nearInstance));
+	models.push_back(std::move(farInstance));
+	return std::make_tuple(std::move(models), std::vector<Texture>());
+}
 
 SceneAssets SceneList::KHRProceduralValidation(CameraInitialSate& camera)
 {
