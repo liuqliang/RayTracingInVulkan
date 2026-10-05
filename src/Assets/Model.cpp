@@ -109,7 +109,8 @@ Model Model::LoadModel(const std::string& filename)
 				objAttrib.vertices[3 * index.vertex_index + 2],
 			};
 
-			if (!objAttrib.normals.empty())
+			// OBJ attributes are optional per corner, even in a mixed mesh.
+			if (!objAttrib.normals.empty() && index.normal_index >= 0)
 			{
 				vertex.Normal =
 				{
@@ -119,7 +120,7 @@ Model Model::LoadModel(const std::string& filename)
 				};
 			}
 
-			if (!objAttrib.texcoords.empty())
+			if (!objAttrib.texcoords.empty() && index.texcoord_index >= 0)
 			{
 				vertex.TexCoord =
 				{
@@ -262,7 +263,8 @@ Model Model::LoadModel(const std::string& filename, std::vector<Texture>& sceneT
 				objAttrib.vertices[3 * index.vertex_index + 2],
 			};
 
-			if (!objAttrib.normals.empty())
+			// OBJ attributes are optional per corner, even in a mixed mesh.
+			if (!objAttrib.normals.empty() && index.normal_index >= 0)
 			{
 				vertex.Normal =
 				{
@@ -272,7 +274,7 @@ Model Model::LoadModel(const std::string& filename, std::vector<Texture>& sceneT
 				};
 			}
 
-			if (!objAttrib.texcoords.empty())
+			if (!objAttrib.texcoords.empty() && index.texcoord_index >= 0)
 			{
 				vertex.TexCoord =
 				{
