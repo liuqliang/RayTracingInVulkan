@@ -11,6 +11,9 @@
 #include "Vulkan/SwapChain.hpp"
 #include "Vulkan/Window.hpp"
 #include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <stdexcept>
 #include <cctype>
 #include <ctime>
 #include <filesystem>
@@ -119,6 +122,13 @@ Assets::UniformBufferObject RayTracer::GetUniformBufferObject(const VkExtent2D e
 	ubo.FocusDistance = userSettings_.FocusDistance;
 	ubo.TotalNumberOfSamples = totalNumberOfSamples_;
 	ubo.NumberOfSamples = numberOfSamples_;
+    // Native timing replay preserves the first dispatch input across warmup
+    // and measurement. The host sample counter still terminates the run.
+    const char* replay = std::getenv("LUMIBENCH_GPU_REPLAY_FIRST_SAMPLE");
+    if (replay && std::strcmp(replay, "1") == 0) {
+        if (IsSimulatorRun()) throw std::runtime_error("Native replay is not a simulator option");
+        ubo.TotalNumberOfSamples = ubo.NumberOfSamples;
+    }
 	ubo.NumberOfBounces = userSettings_.NumberOfBounces;
 	ubo.NumberOfShadows = userSettings_.NumberOfShadows;
 	ubo.Width = userSettings_.Width;

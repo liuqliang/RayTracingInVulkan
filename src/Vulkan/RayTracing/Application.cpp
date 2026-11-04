@@ -211,8 +211,8 @@ void Application::DrawFrame()
     Vulkan::Application::DrawFrame();
     if (!timingRecorded_) return;
     WaitForLastSubmittedFrame(UINT64_MAX);
-    uint64_t ticks[2] = {};
-    Check(vkGetQueryPoolResults(Device().Handle(), timingPool_, 0, 2,
+    uint64_t ticks[4] = {};
+    Check(vkGetQueryPoolResults(Device().Handle(), timingPool_, 0, 4,
         sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT),
         "get native RT timestamps");
     const uint64_t mask = timingBits_ == 64 ? UINT64_MAX : ((uint64_t{1} << timingBits_) - 1);
@@ -220,6 +220,9 @@ void Application::DrawFrame()
     printf("NATIVE_RT_GPU_TIMESTAMP dispatch=%llu ticks=%llu period_ns=%.9g duration_ns=%.3f valid_bits=%u\n",
         static_cast<unsigned long long>(timingDispatch_++), static_cast<unsigned long long>(delta),
         timingPeriod_, double(delta) * timingPeriod_, timingBits_);
+    printf("NATIVE_RT_EMPTY_TIMESTAMP dispatch=%llu duration_ns=%.3f\n",
+        static_cast<unsigned long long>(timingDispatch_ - 1),
+        double((ticks[3] - ticks[2]) & mask) * timingPeriod_);
 }
 
 void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageIndex)
@@ -289,10 +292,10 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
             VkQueryPoolCreateInfo info{};
             info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
             info.queryType = VK_QUERY_TYPE_TIMESTAMP;
-            info.queryCount = 2;
+            info.queryCount = 4;
             Check(vkCreateQueryPool(Device().Handle(), &info, nullptr, &timingPool_), "create timestamp pool");
         }
-        vkCmdResetQueryPool(commandBuffer, timingPool_, 0, 2);
+        vkCmdResetQueryPool(commandBuffer, timingPool_, 0, 4);
         vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timingPool_, 0);
         // Order the subsequent dispatch after the start marker. This barrier's
         // cost is included and must be characterized for very small workloads.
@@ -304,6 +307,12 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
 		extent.width, extent.height, 1);
     if (measure) {
         vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timingPool_, 1);
+        // Empty bracket estimates timestamp+execution-barrier floor; report
+        // separately rather than subtracting it from the dispatch measurement.
+        vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timingPool_, 2);
+        vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 0, nullptr);
+        vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timingPool_, 3);
         timingRecorded_ = true;
     }
 	printf("RTV: (%d x %d x 1) SBT raygen %p, miss %p, hit %p, callable %p\n", extent.width, extent.height, &raygenShaderBindingTable, &missShaderBindingTable, &hitShaderBindingTable, &callableShaderBindingTable);
