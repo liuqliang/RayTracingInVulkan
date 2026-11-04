@@ -125,8 +125,13 @@ Assets::UniformBufferObject RayTracer::GetUniformBufferObject(const VkExtent2D e
     // Native timing replay preserves the first dispatch input across warmup
     // and measurement. The host sample counter still terminates the run.
     const char* replay = std::getenv("LUMIBENCH_GPU_REPLAY_FIRST_SAMPLE");
-    if (replay && std::strcmp(replay, "1") == 0) {
-        if (IsSimulatorRun()) throw std::runtime_error("Native replay is not a simulator option");
+    const char* validationReplay = std::getenv("LUMIBENCH_VALIDATION_REPLAY_FIRST_SAMPLE");
+    const bool commonReplay = validationReplay && std::strcmp(validationReplay, "1") == 0;
+    if (commonReplay || (replay && std::strcmp(replay, "1") == 0)) {
+        if (!commonReplay && IsSimulatorRun())
+            throw std::runtime_error("Native replay requires explicit validation replay on simulator");
+        // Opt-in matched-input experiment: preserve identical UBO values on
+        // hardware and simulator. Host counters still bound dispatch count.
         ubo.TotalNumberOfSamples = ubo.NumberOfSamples;
     }
 	ubo.NumberOfBounces = userSettings_.NumberOfBounces;
