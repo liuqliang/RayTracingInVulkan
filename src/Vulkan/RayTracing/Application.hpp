@@ -38,9 +38,16 @@ namespace Vulkan::RayTracing
 		void CreateSwapChain() override;
 		void DeleteSwapChain() override;
 		void Render(VkCommandBuffer commandBuffer, uint32_t imageIndex) override;
+		void DrawFrame() override;
 		void SaveOutputPng(const std::string& path);
 			   
 	private:
+
+		VkQueryPool timingPool_ = VK_NULL_HANDLE;
+		uint32_t timingBits_ = 0;
+		float timingPeriod_ = 0;
+		bool timingRecorded_ = false;
+		uint64_t timingDispatch_ = 0;
 
 		void CreateBottomLevelStructures(VkCommandBuffer commandBuffer);
 		void CreateTopLevelStructures(VkCommandBuffer commandBuffer);

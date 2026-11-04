@@ -10,6 +10,10 @@
 #include "Utilities/Glm.hpp"
 #include "Utilities/PngWriter.hpp"
 #include "Vulkan/Buffer.hpp"
+#include "Vulkan/Device.hpp"
+#include <cstdlib>
+#include <cstring>
+#include <stdexcept>
 #include "Vulkan/BufferUtil.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageMemoryBarrier.hpp"
@@ -69,6 +73,10 @@ Application::Application(const WindowConfig& windowConfig, const VkPresentModeKH
 
 Application::~Application()
 {
+	if (timingPool_ != VK_NULL_HANDLE) {
+		Device().WaitIdle();
+		vkDestroyQueryPool(Device().Handle(), timingPool_, nullptr);
+	}
 	Application::DeleteSwapChain();
 	DeleteAccelerationStructures();
 
@@ -196,6 +204,24 @@ void Application::DeleteSwapChain()
 	Vulkan::Application::DeleteSwapChain();
 }
 
+// Optional native measurement serializes frames; it is not a throughput mode.
+void Application::DrawFrame()
+{
+    timingRecorded_ = false;
+    Vulkan::Application::DrawFrame();
+    if (!timingRecorded_) return;
+    WaitForLastSubmittedFrame(UINT64_MAX);
+    uint64_t ticks[2] = {};
+    Check(vkGetQueryPoolResults(Device().Handle(), timingPool_, 0, 2,
+        sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT),
+        "get native RT timestamps");
+    const uint64_t mask = timingBits_ == 64 ? UINT64_MAX : ((uint64_t{1} << timingBits_) - 1);
+    const uint64_t delta = (ticks[1] - ticks[0]) & mask;
+    printf("NATIVE_RT_GPU_TIMESTAMP dispatch=%llu ticks=%llu period_ns=%.9g duration_ns=%.3f valid_bits=%u\n",
+        static_cast<unsigned long long>(timingDispatch_++), static_cast<unsigned long long>(delta),
+        timingPeriod_, double(delta) * timingPeriod_, timingBits_);
+}
+
 void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageIndex)
 {
 	const auto extent = SwapChain().Extent();
@@ -245,9 +271,41 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
 
 	// Execute ray tracing shaders.
 	printf("RTV: Trace ray...\n");
+    const char* timing = std::getenv("LUMIBENCH_GPU_TIMING");
+    const bool measure = timing && std::strcmp(timing, "1") == 0;
+    if (measure) {
+        if (IsSimulatorRun()) throw std::runtime_error("GPU timestamps require native Vulkan");
+        if (timingPool_ == VK_NULL_HANDLE) {
+            VkPhysicalDeviceProperties properties{};
+            vkGetPhysicalDeviceProperties(Device().PhysicalDevice(), &properties);
+            uint32_t count = 0;
+            vkGetPhysicalDeviceQueueFamilyProperties(Device().PhysicalDevice(), &count, nullptr);
+            std::vector<VkQueueFamilyProperties> queues(count);
+            vkGetPhysicalDeviceQueueFamilyProperties(Device().PhysicalDevice(), &count, queues.data());
+            timingBits_ = queues.at(Device().GraphicsFamilyIndex()).timestampValidBits;
+            timingPeriod_ = properties.limits.timestampPeriod;
+            if (!timingBits_ || timingBits_ > 64 || !(timingPeriod_ > 0))
+                throw std::runtime_error("Queue does not support valid timestamps");
+            VkQueryPoolCreateInfo info{};
+            info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+            info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            info.queryCount = 2;
+            Check(vkCreateQueryPool(Device().Handle(), &info, nullptr, &timingPool_), "create timestamp pool");
+        }
+        vkCmdResetQueryPool(commandBuffer, timingPool_, 0, 2);
+        vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timingPool_, 0);
+        // Order the subsequent dispatch after the start marker. This barrier's
+        // cost is included and must be characterized for very small workloads.
+        vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 0, nullptr);
+    }
 	deviceProcedures_->vkCmdTraceRaysKHR(commandBuffer,
 		&raygenShaderBindingTable, &missShaderBindingTable, &hitShaderBindingTable, &callableShaderBindingTable,
 		extent.width, extent.height, 1);
+    if (measure) {
+        vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timingPool_, 1);
+        timingRecorded_ = true;
+    }
 	printf("RTV: (%d x %d x 1) SBT raygen %p, miss %p, hit %p, callable %p\n", extent.width, extent.height, &raygenShaderBindingTable, &missShaderBindingTable, &hitShaderBindingTable, &callableShaderBindingTable);
 
 	// Acquire output image and swap-chain image for copying.
