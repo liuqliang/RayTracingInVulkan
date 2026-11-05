@@ -161,7 +161,8 @@ const char* Window::GetKeyName(const int key, const int scancode) const
 std::vector<const char*> Window::GetRequiredInstanceExtensions() const
 {
 	#ifdef OFFSCREEN_RENDERING
-	return std::vector<const char*>();
+	// The renderer enables VK_KHR_swapchain even for its offscreen path.
+	return std::vector<const char*>{VK_KHR_SURFACE_EXTENSION_NAME};
 	#else
 	uint32_t glfwExtensionCount = 0;
 	const char** glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);

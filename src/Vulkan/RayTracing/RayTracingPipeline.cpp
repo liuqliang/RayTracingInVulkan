@@ -41,7 +41,7 @@ RayTracingPipeline::RayTracingPipeline(
 	std::vector<DescriptorBinding> descriptorBindings =
 	{
 		// Top level acceleration structure.
-		{0, 1, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, VK_SHADER_STAGE_RAYGEN_BIT_KHR},
+		{0, 1, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR},
 
 		// Image accumulation & output
 		{1, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_SHADER_STAGE_RAYGEN_BIT_KHR},
@@ -627,6 +627,12 @@ RayTracingPipeline::RayTracingPipeline(
 	printf("RTV: Creating ray tracing pipeline...\n");
 	Check(deviceProcedures.vkCreateRayTracingPipelinesKHR(device.Handle(), nullptr, nullptr, 1, &pipelineInfo, nullptr, &pipeline_), 
 		"create ray tracing pipeline");
+
+	// Pipeline creation retains the compiled shaders; release temporary modules.
+	delete rayGenShader;
+	delete closestHitShader;
+	delete anyhitShader;
+	for (ShaderModule* shader : callableShaders) delete shader;
 }
 
 void RayTracingPipeline::DumpStageTiming(uint64_t dispatch) {
