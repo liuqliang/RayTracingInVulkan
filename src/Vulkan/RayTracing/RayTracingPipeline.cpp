@@ -73,16 +73,21 @@ RayTracingPipeline::RayTracingPipeline(
 	};
 
     const bool stageTiming = (std::getenv("LUMIBENCH_STAGE_TIMING") && std::strcmp(std::getenv("LUMIBENCH_STAGE_TIMING"), "1") == 0);
+    // O-only fixture probe: round shaders are supplied by the isolated test assets.
+    // Existing 16 slots hold trace=0, up to 14 callbacks, and terminal miss=15.
+    const bool roundTiming = std::getenv("LUMIBENCH_ROUND_TIMING") && std::strcmp(std::getenv("LUMIBENCH_ROUND_TIMING"), "1") == 0;
+    if (roundTiming && !stageTiming) throw std::runtime_error("Round timing requires STAGE_TIMING=1");
     if (stageTiming) {
-        if (shaderType != 0 || (!std::getenv("LUMIBENCH_GPU_TIMING") || std::strcmp(std::getenv("LUMIBENCH_GPU_TIMING"), "1") != 0))
-            throw std::runtime_error("Stage timing requires shader-type 0 and GPU_TIMING serialization");
+        if (shaderType != (roundTiming ? 5 : 0) || (!std::getenv("LUMIBENCH_GPU_TIMING") || std::strcmp(std::getenv("LUMIBENCH_GPU_TIMING"), "1") != 0))
+            throw std::runtime_error("Timing requires GPU_TIMING=1 and shader-type 0 (stages) or 5 (rounds)");
         stageBytes_ = size_t(swapChain.Extent().width) * swapChain.Extent().height * 16 * 48;
         stageBuffer_.reset(new Buffer(device, stageBytes_, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT));
         stageMemory_.reset(new DeviceMemory(stageBuffer_->AllocateMemory(
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)));
         void* memory = stageMemory_->Map(0, stageBytes_);
         std::memset(memory, 0, stageBytes_); stageMemory_->Unmap();
-        descriptorBindings.push_back({12, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_RAYGEN_BIT_KHR});
+        descriptorBindings.push_back({12, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            VK_SHADER_STAGE_RAYGEN_BIT_KHR | (roundTiming ? VK_SHADER_STAGE_ANY_HIT_BIT_KHR | VK_SHADER_STAGE_MISS_BIT_KHR : 0u)});
     }
 
 	descriptorSetManager_.reset(new DescriptorSetManager(device, descriptorBindings, uniformBuffers.size()));
@@ -231,7 +236,7 @@ RayTracingPipeline::RayTracingPipeline(
 	ShaderModule* closestHitShader;
 	ShaderModule* anyhitShader = NULL;
 	std::vector<ShaderModule*> callableShaders;
-	const char* missShaderPath = stageTiming ? "../assets/shaders/RayTracing.rmiss.stage.spv" : "../assets/shaders/RayTracing.rmiss.spv";
+	const char* missShaderPath = (stageTiming && !roundTiming) ? "../assets/shaders/RayTracing.rmiss.stage.spv" : "../assets/shaders/RayTracing.rmiss.spv";
 	const char* proceduralClosestHitPath = "../assets/shaders/RayTracing.Procedural.rchit.spv";
 	const char* proceduralIntersectionPath = "../assets/shaders/RayTracing.Procedural.rint.spv";
 	switch (shaderType) {
