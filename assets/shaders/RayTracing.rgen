@@ -1,4 +1,7 @@
 #version 460
+#ifdef ISPASS_STAGE_TIMING
+#extension GL_EXT_shader_realtime_clock : require
+#endif
 #extension GL_ARB_gpu_shader_int64 : require
 #extension GL_ARB_shader_clock : require
 #extension GL_GOOGLE_include_directive : require
@@ -18,6 +21,9 @@ layout(binding = 3) readonly uniform UniformBufferObjectStruct { UniformBufferOb
 layout(location = 0) rayPayloadEXT RayPayload Ray;
 
 
+#ifdef ISPASS_STAGE_TIMING
+layout(binding=12, std430) buffer StageRecords { uvec4 StageData[]; };
+#endif
 void main() 
 {
 	const uint64_t clock = Camera.ShowHeatmap ? clockARB() : 0;
@@ -57,10 +63,23 @@ void main()
 				break;
 			}
 
+#ifdef ISPASS_STAGE_TIMING
+            const uvec2 stageBefore = clockRealtime2x32EXT();
+#endif
 			traceRayEXT(
 				Scene, gl_RayFlagsOpaqueEXT, 0xff, 
 				0 /*sbtRecordOffset*/, 0 /*sbtRecordStride*/, 0 /*missIndex*/, 
 				origin.xyz, tMin, direction.xyz, tMax, 0 /*payload*/);
+#ifdef ISPASS_STAGE_TIMING
+            const uvec2 stageAfter = clockRealtime2x32EXT();
+            const uint stageSlot = s * Camera.NumberOfBounces + b;
+            if (stageSlot < 16) {
+                const uint stageIndex = (gl_LaunchIDEXT.y * gl_LaunchSizeEXT.x + gl_LaunchIDEXT.x) * 16 + stageSlot;
+                StageData[stageIndex*3] = uvec4(stageBefore, Ray.StageEntry);
+                StageData[stageIndex*3+1] = uvec4(Ray.StageExit, stageAfter);
+                StageData[stageIndex*3+2] = uvec4(s, b, Ray.ColorAndDistance.w < 0 ? 1 : 2, 1);
+            }
+#endif
 			
 			const vec3 hitColor = Ray.ColorAndDistance.rgb;
 			const float t = Ray.ColorAndDistance.w;

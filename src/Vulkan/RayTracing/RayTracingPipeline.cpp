@@ -38,7 +38,7 @@ RayTracingPipeline::RayTracingPipeline(
 {
 	// Create descriptor pool/sets.
 	const auto& device = swapChain.Device();
-	const std::vector<DescriptorBinding> descriptorBindings =
+	std::vector<DescriptorBinding> descriptorBindings =
 	{
 		// Top level acceleration structure.
 		{0, 1, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, VK_SHADER_STAGE_RAYGEN_BIT_KHR},
@@ -71,6 +71,19 @@ RayTracingPipeline::RayTracingPipeline(
 		// Mandelbulb Procedural buffer.
 		// {12, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR | VK_SHADER_STAGE_INTERSECTION_BIT_KHR}
 	};
+
+    const bool stageTiming = (std::getenv("LUMIBENCH_STAGE_TIMING") && std::strcmp(std::getenv("LUMIBENCH_STAGE_TIMING"), "1") == 0);
+    if (stageTiming) {
+        if (shaderType != 0 || (!std::getenv("LUMIBENCH_GPU_TIMING") || std::strcmp(std::getenv("LUMIBENCH_GPU_TIMING"), "1") != 0))
+            throw std::runtime_error("Stage timing requires shader-type 0 and GPU_TIMING serialization");
+        stageBytes_ = size_t(swapChain.Extent().width) * swapChain.Extent().height * 16 * 48;
+        stageBuffer_.reset(new Buffer(device, stageBytes_, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT));
+        stageMemory_.reset(new DeviceMemory(stageBuffer_->AllocateMemory(
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)));
+        void* memory = stageMemory_->Map(0, stageBytes_);
+        std::memset(memory, 0, stageBytes_); stageMemory_->Unmap();
+        descriptorBindings.push_back({12, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_RAYGEN_BIT_KHR});
+    }
 
 	descriptorSetManager_.reset(new DescriptorSetManager(device, descriptorBindings, uniformBuffers.size()));
 
@@ -203,6 +216,11 @@ RayTracingPipeline::RayTracingPipeline(
 		// 	descriptorWrites.push_back(descriptorSets.Bind(i, 12, proceduralMandelbulbBufferInfo));
 		// }
 
+        VkDescriptorBufferInfo stageInfo{};
+        if (stageTiming) {
+            stageInfo.buffer = stageBuffer_->Handle(); stageInfo.range = stageBytes_;
+            descriptorWrites.push_back(descriptorSets.Bind(i, 12, stageInfo));
+        }
 		descriptorSets.UpdateDescriptors(i, descriptorWrites);
 	}
 
@@ -213,14 +231,14 @@ RayTracingPipeline::RayTracingPipeline(
 	ShaderModule* closestHitShader;
 	ShaderModule* anyhitShader = NULL;
 	std::vector<ShaderModule*> callableShaders;
-	const char* missShaderPath = "../assets/shaders/RayTracing.rmiss.spv";
+	const char* missShaderPath = stageTiming ? "../assets/shaders/RayTracing.rmiss.stage.spv" : "../assets/shaders/RayTracing.rmiss.spv";
 	const char* proceduralClosestHitPath = "../assets/shaders/RayTracing.Procedural.rchit.spv";
 	const char* proceduralIntersectionPath = "../assets/shaders/RayTracing.Procedural.rint.spv";
 	switch (shaderType) {
 		case 0:
 			printf("RTV: Using regular path tracing shaders.\n");
-			rayGenShader = new ShaderModule(device, "../assets/shaders/RayTracing.rgen.spv");
-			closestHitShader = new ShaderModule(device, "../assets/shaders/RayTracing.rchit.spv");
+			rayGenShader = new ShaderModule(device, stageTiming ? "../assets/shaders/RayTracing.rgen.stage.spv" : "../assets/shaders/RayTracing.rgen.spv");
+			closestHitShader = new ShaderModule(device, stageTiming ? "../assets/shaders/RayTracing.rchit.stage.spv" : "../assets/shaders/RayTracing.rchit.spv");
 			break;
 		case 1:
 			printf("RTV: Using primary + shadow shader with default light sources.\n");
@@ -604,6 +622,21 @@ RayTracingPipeline::RayTracingPipeline(
 	printf("RTV: Creating ray tracing pipeline...\n");
 	Check(deviceProcedures.vkCreateRayTracingPipelinesKHR(device.Handle(), nullptr, nullptr, 1, &pipelineInfo, nullptr, &pipeline_), 
 		"create ray tracing pipeline");
+}
+
+void RayTracingPipeline::DumpStageTiming(uint64_t dispatch) {
+    if (!stageMemory_) return;
+    auto* words = static_cast<uint32_t*>(stageMemory_->Map(0, stageBytes_));
+    for (size_t i = 0; i < stageBytes_/48; ++i) {
+        const auto* r = words + i*12;
+        if (!r[11]) continue;
+        auto clock = [&](unsigned n) { return uint64_t(r[n]) | (uint64_t(r[n+1]) << 32); };
+        printf("NATIVE_STAGE dispatch=%llu pixel=%zu sample=%u bounce=%u kind=%u t0=%llu t1=%llu t2=%llu t3=%llu\n",
+               (unsigned long long)dispatch, i/16, r[8], r[9], r[10],
+               (unsigned long long)clock(0), (unsigned long long)clock(2),
+               (unsigned long long)clock(4), (unsigned long long)clock(6));
+    }
+    std::memset(words, 0, stageBytes_); stageMemory_->Unmap();
 }
 
 RayTracingPipeline::~RayTracingPipeline()

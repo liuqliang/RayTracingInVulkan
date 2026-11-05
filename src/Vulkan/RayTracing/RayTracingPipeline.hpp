@@ -15,6 +15,8 @@ namespace Assets
 
 namespace Vulkan
 {
+	class Buffer;
+	class DeviceMemory;
 	class DescriptorSetManager;
 	class ImageView;
 	class PipelineLayout;
@@ -42,6 +44,7 @@ namespace Vulkan::RayTracing
 			const Assets::Scene& scene,
 			const uint32_t shaderType);
 		~RayTracingPipeline();
+        void DumpStageTiming(uint64_t dispatch);
 
 		uint32_t RayGenShaderIndex() const { return rayGenIndex_; }
 		uint32_t MissShaderIndex() const { return missIndex_; }
@@ -59,6 +62,9 @@ namespace Vulkan::RayTracing
 
 	private:
 
+        std::unique_ptr<DeviceMemory> stageMemory_;
+        std::unique_ptr<Buffer> stageBuffer_;
+        size_t stageBytes_ = 0;
 		const SwapChain& swapChain_;
 
 		VULKAN_HANDLE(VkPipeline, pipeline_)

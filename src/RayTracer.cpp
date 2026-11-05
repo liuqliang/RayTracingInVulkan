@@ -165,6 +165,21 @@ void RayTracer::SetPhysicalDevice(
 	shaderClockFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CLOCK_FEATURES_KHR;
 	shaderClockFeatures.pNext = nextDeviceFeatures;
 	shaderClockFeatures.shaderSubgroupClock = true;
+    if ((std::getenv("LUMIBENCH_STAGE_TIMING") && std::strcmp(std::getenv("LUMIBENCH_STAGE_TIMING"), "1") == 0)) {
+        if (userSettings_.SceneIndex != 18 || userSettings_.NumberOfSamples != 2 || userSettings_.NumberOfBounces != 4)
+            throw std::runtime_error("Stage timing pilot requires BUNNY, samples=2, bounces=4");
+        VkPhysicalDeviceShaderClockFeaturesKHR supported{};
+        supported.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CLOCK_FEATURES_KHR;
+        VkPhysicalDeviceFeatures2 features{};
+        features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+        features.pNext = &supported;
+        vkGetPhysicalDeviceFeatures2(physicalDevice, &features);
+        printf("NATIVE_STAGE_CLOCK device=%u subgroup=%u units=unqualified_ticks\n",
+               supported.shaderDeviceClock, supported.shaderSubgroupClock);
+        if (!supported.shaderDeviceClock) throw std::runtime_error("Device shader clock unavailable");
+        shaderClockFeatures.shaderDeviceClock = true;
+    }
+
 	
 	deviceFeatures.fillModeNonSolid = true;
 	deviceFeatures.samplerAnisotropy = true;

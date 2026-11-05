@@ -23,6 +23,7 @@
 #include "Vulkan/SwapChain.hpp"
 #include <algorithm>
 #include <chrono>
+#include <thread>
 #include <cmath>
 #include <cstdio>
 #include <iostream>
@@ -208,9 +209,19 @@ void Application::DeleteSwapChain()
 void Application::DrawFrame()
 {
     timingRecorded_ = false;
+    if ((std::getenv("LUMIBENCH_STAGE_CLOCK_CALIBRATION") && std::strcmp(std::getenv("LUMIBENCH_STAGE_CLOCK_CALIBRATION"), "1") == 0))
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    const auto stageHostBegin = std::chrono::steady_clock::now();
     Vulkan::Application::DrawFrame();
     if (!timingRecorded_) return;
     WaitForLastSubmittedFrame(UINT64_MAX);
+    const auto stageHostEnd = std::chrono::steady_clock::now();
+    if ((std::getenv("LUMIBENCH_STAGE_TIMING") && std::strcmp(std::getenv("LUMIBENCH_STAGE_TIMING"), "1") == 0))
+        printf("NATIVE_STAGE_HOST_BOUND dispatch=%llu begin_ns=%llu end_ns=%llu\n",
+            (unsigned long long)timingDispatch_,
+            (unsigned long long)std::chrono::duration_cast<std::chrono::nanoseconds>(stageHostBegin.time_since_epoch()).count(),
+            (unsigned long long)std::chrono::duration_cast<std::chrono::nanoseconds>(stageHostEnd.time_since_epoch()).count());
+    rayTracingPipeline_->DumpStageTiming(timingDispatch_);
     uint64_t ticks[4] = {};
     Check(vkGetQueryPoolResults(Device().Handle(), timingPool_, 0, 4,
         sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT),
@@ -317,6 +328,14 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
     }
 	printf("RTV: (%d x %d x 1) SBT raygen %p, miss %p, hit %p, callable %p\n", extent.width, extent.height, &raygenShaderBindingTable, &missShaderBindingTable, &hitShaderBindingTable, &callableShaderBindingTable);
 
+    if ((std::getenv("LUMIBENCH_STAGE_TIMING") && std::strcmp(std::getenv("LUMIBENCH_STAGE_TIMING"), "1") == 0)) {
+        VkMemoryBarrier barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR,
+            VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+    }
 	// Acquire output image and swap-chain image for copying.
 	ImageMemoryBarrier::Insert(commandBuffer, outputImage_->Handle(), subresourceRange, 
 		VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);

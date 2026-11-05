@@ -17,7 +17,7 @@ RayPayload ScatterLambertian(const Material m, const vec3 direction, const vec3 
 	const vec4 colorAndDistance = vec4(m.Diffuse.rgb * texColor.rgb, t);
 	const vec4 scatter = vec4(normal + RandomInUnitSphere(seed), isScattered ? 1 : 0);
 
-	return RayPayload(colorAndDistance, scatter, normal, seed);
+	return RayPayload(colorAndDistance, scatter, normal, seed ISPASS_PAYLOAD_EXTRA);
 }
 
 // Metallic
@@ -30,7 +30,7 @@ RayPayload ScatterMetallic(const Material m, const vec3 direction, const vec3 no
 	const vec4 colorAndDistance = vec4(m.Diffuse.rgb * texColor.rgb, t);
 	const vec4 scatter = vec4(reflected + m.Fuzziness*RandomInUnitSphere(seed), isScattered ? 1 : 0);
 
-	return RayPayload(colorAndDistance, scatter, normal, seed);
+	return RayPayload(colorAndDistance, scatter, normal, seed ISPASS_PAYLOAD_EXTRA);
 }
 
 // Dielectric
@@ -47,8 +47,8 @@ RayPayload ScatterDieletric(const Material m, const vec3 direction, const vec3 n
 	const vec4 texColor = m.DiffuseTextureId >= 0 ? texture(TextureSamplers[m.DiffuseTextureId], texCoord) : vec4(1);
 	
 	return RandomFloat(seed) < reflectProb
-		? RayPayload(vec4(texColor.rgb, t), vec4(reflect(direction, normal), 1), normal, seed)
-		: RayPayload(vec4(texColor.rgb, t), vec4(refracted, 1), normal, seed);
+		? RayPayload(vec4(texColor.rgb, t), vec4(reflect(direction, normal), 1), normal, seed ISPASS_PAYLOAD_EXTRA)
+		: RayPayload(vec4(texColor.rgb, t), vec4(refracted, 1), normal, seed ISPASS_PAYLOAD_EXTRA);
 }
 
 // Diffuse Light
@@ -57,7 +57,7 @@ RayPayload ScatterDiffuseLight(const Material m, const float t, const vec3 norma
 	const vec4 colorAndDistance = vec4(m.Diffuse.rgb, t);
 	const vec4 scatter = vec4(1, 0, 0, 0);
 
-	return RayPayload(colorAndDistance, scatter, normal, seed);
+	return RayPayload(colorAndDistance, scatter, normal, seed ISPASS_PAYLOAD_EXTRA);
 }
 
 RayPayload Scatter(const Material m, const vec3 direction, const vec3 normal, const vec2 texCoord, const float t, inout uint seed)

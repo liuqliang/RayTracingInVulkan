@@ -25,6 +25,16 @@ foreach(shader ${shader_files})
         )
 endforeach()
 
+# Default-off runtime diagnostic variants; baseline SPIR-V remains uninstrumented.
+foreach(stage rgen rchit rmiss)
+    set(stage_source ${CMAKE_CURRENT_SOURCE_DIR}/shaders/RayTracing.${stage})
+    set(stage_output ${CMAKE_CURRENT_BINARY_DIR}/shaders/RayTracing.${stage}.stage.spv)
+    add_custom_command(OUTPUT ${stage_output}
+        COMMAND ${Vulkan_GLSLANG_VALIDATOR} --target-env vulkan1.2 -V -DISPASS_STAGE_TIMING=1 ${stage_source} -o ${stage_output}
+        DEPENDS ${stage_source} ${shader_extra_files})
+    list(APPEND compiled_shaders ${stage_output})
+endforeach()
+
 macro(copy_assets asset_files dir_name copied_files)
 	foreach(asset ${${asset_files}})
 		#message("asset: ${asset}")

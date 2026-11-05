@@ -1,4 +1,7 @@
 #version 460
+#ifdef ISPASS_STAGE_TIMING
+#extension GL_EXT_shader_realtime_clock : require
+#endif
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_tracing : require
 #include "Material.glsl"
@@ -27,6 +30,9 @@ vec3 Mix(vec3 a, vec3 b, vec3 c, vec3 barycentrics)
 
 void main()
 {
+#ifdef ISPASS_STAGE_TIMING
+    const uvec2 stageEntry = clockRealtime2x32EXT();
+#endif
 	// Get the material.
 	const uvec2 offsets = Offsets[gl_InstanceCustomIndexEXT];
 	const uint indexOffset = offsets.x;
@@ -42,4 +48,8 @@ void main()
 	const vec2 texCoord = Mix(v0.TexCoord, v1.TexCoord, v2.TexCoord, barycentrics);
 
 	Ray = Scatter(material, gl_WorldRayDirectionEXT, normal, texCoord, gl_HitTEXT, Ray.RandomSeed);
+#ifdef ISPASS_STAGE_TIMING
+    Ray.StageEntry = stageEntry;
+    Ray.StageExit = clockRealtime2x32EXT();
+#endif
 }
