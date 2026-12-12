@@ -3,6 +3,7 @@
 #include "Assets/Scene.hpp"
 #include "Assets/Vertex.hpp"
 #include "Vulkan/Buffer.hpp"
+#include <stdexcept>
 
 namespace Vulkan::RayTracing {
 
@@ -20,7 +21,11 @@ void BottomLevelGeometry::AddGeometryTriangles(
 	geometry.geometry.triangles.pNext = nullptr;
 	geometry.geometry.triangles.vertexData.deviceAddress = scene.VertexBuffer().GetDeviceAddress();
 	geometry.geometry.triangles.vertexStride = sizeof(Assets::Vertex);
-	geometry.geometry.triangles.maxVertex = vertexCount;
+	// Indices are local to a model, but vertexData points to the shared buffer.
+	const uint32_t firstVertex = vertexOffset / sizeof(Assets::Vertex);
+	if (!vertexCount || vertexCount - 1 > UINT32_MAX - firstVertex)
+		throw std::invalid_argument("Invalid BLAS vertex range");
+	geometry.geometry.triangles.maxVertex = firstVertex + vertexCount - 1;
 	geometry.geometry.triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
 	geometry.geometry.triangles.indexData.deviceAddress = scene.IndexBuffer().GetDeviceAddress();
 	geometry.geometry.triangles.indexType = VK_INDEX_TYPE_UINT32;
@@ -28,7 +33,7 @@ void BottomLevelGeometry::AddGeometryTriangles(
 	geometry.flags = isOpaque ? VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR : 0;
 
 	VkAccelerationStructureBuildRangeInfoKHR buildOffsetInfo = {};
-	buildOffsetInfo.firstVertex = vertexOffset / sizeof(Assets::Vertex);
+	buildOffsetInfo.firstVertex = firstVertex;
 	buildOffsetInfo.primitiveOffset = indexOffset;
 	buildOffsetInfo.primitiveCount = indexCount / 3;
 	buildOffsetInfo.transformOffset = 0;
