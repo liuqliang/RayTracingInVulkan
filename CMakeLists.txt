@@ -67,21 +67,15 @@ find_package(PNG REQUIRED)
 find_package(Vulkan REQUIRED)
 find_path(STB_INCLUDE_DIRS "stb.h")
 
-set(VULKAN_SIM_MESA_INCLUDE_DIR "" CACHE PATH
-    "Mesa include directory containing vulkan/vulkan_sim_rtcore.h")
-if (NOT VULKAN_SIM_MESA_INCLUDE_DIR)
-    if (DEFINED ENV{MESA_ROOT} AND
-        EXISTS "$ENV{MESA_ROOT}/include/vulkan/vulkan_sim_rtcore.h")
-        set(VULKAN_SIM_MESA_INCLUDE_DIR "$ENV{MESA_ROOT}/include")
-    elseif (EXISTS
-            "${CMAKE_CURRENT_SOURCE_DIR}/../mesa-vulkan-sim/include/vulkan/vulkan_sim_rtcore.h")
-        set(VULKAN_SIM_MESA_INCLUDE_DIR
-            "${CMAKE_CURRENT_SOURCE_DIR}/../mesa-vulkan-sim/include")
-    else ()
-        message(FATAL_ERROR
-            "vulkan/vulkan_sim_rtcore.h is required; set "
-            "VULKAN_SIM_MESA_INCLUDE_DIR to the matching Mesa include directory")
-    endif ()
+# Share the simulator ABI declaration with the NVK ICD. Vulkan headers
+# themselves come from the Vulkan SDK selected by find_package(Vulkan).
+find_path(VULKAN_SIM_INCLUDE_DIR vulkan/vulkan_sim_rtcore.h
+    HINTS ENV VULKAN_SIM_INCLUDE_DIR
+          "$ENV{GPGPUSIM_ROOT}/tools/nvk_sim/include"
+          "${CMAKE_CURRENT_SOURCE_DIR}/../vulkan-sim/tools/nvk_sim/include"
+    NO_DEFAULT_PATH)
+if (NOT EXISTS "${VULKAN_SIM_INCLUDE_DIR}/vulkan/vulkan_sim_rtcore.h")
+    message(FATAL_ERROR "Set VULKAN_SIM_INCLUDE_DIR to vulkan-sim/tools/nvk_sim/include")
 endif ()
 
 add_definitions(-DIMGUI_DISABLE_OBSOLETE_FUNCTIONS)
