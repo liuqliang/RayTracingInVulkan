@@ -19,11 +19,13 @@ namespace Vulkan
 			const Surface& surface, 
 			const std::vector<const char*>& requiredExtensionsconst,
 			const VkPhysicalDeviceFeatures& deviceFeatures,
-			const void* nextDeviceFeatures);
+			const void* nextDeviceFeatures,
+			bool offscreenRayTracing);
 		
 		~Device();
 
 		VkPhysicalDevice PhysicalDevice() const { return physicalDevice_; }
+		bool IsOffscreenRayTracing() const { return offscreenRayTracing_; }
 		const class Surface& Surface() const { return surface_; }
 
 		const class DebugUtils& DebugUtils() const { return debugUtils_; }
@@ -45,6 +47,7 @@ namespace Vulkan
 		void CheckRequiredExtensions(VkPhysicalDevice physicalDevice, const std::vector<const char*>& requiredExtensions) const;
 
 		const VkPhysicalDevice physicalDevice_;
+		const bool offscreenRayTracing_;
 		const class Surface& surface_;
 
 		VULKAN_HANDLE(VkDevice, device_)

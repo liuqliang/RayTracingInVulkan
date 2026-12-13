@@ -24,10 +24,10 @@ namespace
 				!(queueFamily.queueFlags & excludedBits);
 		});
 
-		// if (family == queueFamilies.end())
-		// {
-		// 	Throw(std::runtime_error("found no matching " + name + " queue"));
-		// }
+		if (family == queueFamilies.end())
+		{
+			Throw(std::runtime_error("found no matching " + name + " queue"));
+		}
 
 		return family;
 	}
@@ -38,8 +38,10 @@ Device::Device(
 	const class Surface& surface, 
 	const std::vector<const char*>& requiredExtensions,
 	const VkPhysicalDeviceFeatures& deviceFeatures,
-	const void* nextDeviceFeatures) :
+	const void* nextDeviceFeatures,
+	bool offscreenRayTracing) :
 	physicalDevice_(physicalDevice),
+	offscreenRayTracing_(offscreenRayTracing),
 	surface_(surface),
 	debugUtils_(surface.Instance().Handle())
 {
@@ -47,9 +49,9 @@ Device::Device(
 
 	const auto queueFamilies = GetEnumerateVector(physicalDevice, vkGetPhysicalDeviceQueueFamilyProperties);
 
-	// Find the graphics queue.
-	const auto graphicsFamily = FindQueue(queueFamilies, "graphics", VK_QUEUE_GRAPHICS_BIT, 0);
-	// const auto computeFamily = FindQueue(queueFamilies, "compute", VK_QUEUE_COMPUTE_BIT, VK_QUEUE_GRAPHICS_BIT);
+	const auto graphicsFamily = offscreenRayTracing
+		? FindQueue(queueFamilies, "ray tracing", VK_QUEUE_COMPUTE_BIT, 0)
+		: FindQueue(queueFamilies, "graphics", VK_QUEUE_GRAPHICS_BIT, 0);
 
 	//Commented out the dedicated transfer queue, as it's never used (relic from Vulkan tutorial) 
 	//and causes problems with RADV (see https://github.com/NVIDIA/Q2RTX/issues/147).

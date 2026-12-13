@@ -31,6 +31,14 @@ namespace Vulkan
 		const class Window& Window() const { return *window_; }
 
 		bool HasSwapChain() const { return swapChain_.operator bool(); }
+		bool IsOffscreenRayTracing() const
+		{
+#ifdef OFFSCREEN_RENDERING
+			return !UseGraphicsPipeline();
+#else
+			return false;
+#endif
+		}
 
 		void SetPhysicalDevice(VkPhysicalDevice physicalDevice);
 		void Run();

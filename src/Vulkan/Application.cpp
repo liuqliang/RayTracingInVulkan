@@ -71,11 +71,10 @@ void Application::SetPhysicalDevice(VkPhysicalDevice physicalDevice)
 		Throw(std::logic_error("physical device has already been set"));
 	}
 
-	std::vector<const char*> requiredExtensions = 
-	{
-		// VK_KHR_swapchain
-		VK_KHR_SWAPCHAIN_EXTENSION_NAME
-	};
+	std::vector<const char*> requiredExtensions;
+#ifndef OFFSCREEN_RENDERING
+	requiredExtensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+#endif
 
 	VkPhysicalDeviceFeatures deviceFeatures = {};
 	
@@ -140,7 +139,8 @@ void Application::SetPhysicalDevice(
 	VkPhysicalDeviceFeatures& deviceFeatures,
 	void* nextDeviceFeatures)
 {
-	device_.reset(new class Device(physicalDevice, *surface_, requiredExtensions, deviceFeatures, nextDeviceFeatures));
+	device_.reset(new class Device(physicalDevice, *surface_, requiredExtensions, deviceFeatures,
+		nextDeviceFeatures, IsOffscreenRayTracing()));
 	commandPool_.reset(new class CommandPool(*device_, device_->GraphicsFamilyIndex(), true));
 }
 
@@ -157,7 +157,6 @@ void Application::CreateSwapChain()
 	}
 
 	swapChain_.reset(new class SwapChain(*device_, presentMode_));
-	depthBuffer_.reset(new class DepthBuffer(*commandPool_, swapChain_->Extent()));
 
 	for (size_t i = 0; i != swapChain_->ImageViews().size(); ++i)
 	{
@@ -175,6 +174,7 @@ void Application::CreateSwapChain()
 
 	if (createGraphicsPipeline)
 	{
+		depthBuffer_.reset(new class DepthBuffer(*commandPool_, swapChain_->Extent()));
 		graphicsPipeline_.reset(new class GraphicsPipeline(*swapChain_, *depthBuffer_, uniformBuffers_, GetScene(), isWireFrame_));
 
 		for (const auto& imageView : swapChain_->ImageViews())

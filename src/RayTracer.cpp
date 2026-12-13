@@ -139,6 +139,12 @@ void RayTracer::SetPhysicalDevice(
 	VkPhysicalDeviceFeatures& deviceFeatures, 
 	void* nextDeviceFeatures)
 {
+	if (IsOffscreenRayTracing())
+	{
+		Application::SetPhysicalDevice(physicalDevice, requiredExtensions, deviceFeatures, nextDeviceFeatures);
+		return;
+	}
+
 	// Required extensions.
 	requiredExtensions.insert(requiredExtensions.end(),
 		{

@@ -211,25 +211,33 @@ namespace
 	void SetVulkanDevice(Vulkan::Application& application)
 	{
 		const auto& physicalDevices = application.PhysicalDevices();
-		const auto result = std::find_if(physicalDevices.begin(), physicalDevices.end(), [](const VkPhysicalDevice& device)
+		const bool rtOnly = application.IsOffscreenRayTracing();
+		const auto result = std::find_if(physicalDevices.begin(), physicalDevices.end(), [rtOnly](const VkPhysicalDevice& device)
 		{
-			// We want a device with geometry shader support.
-			VkPhysicalDeviceFeatures deviceFeatures;
-			vkGetPhysicalDeviceFeatures(device, &deviceFeatures);
-
-			if (!deviceFeatures.geometryShader)
+			if (rtOnly)
 			{
-				return false;
+				VkPhysicalDeviceBufferDeviceAddressFeatures address{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
+				VkPhysicalDeviceAccelerationStructureFeaturesKHR as{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, &address};
+				VkPhysicalDeviceRayTracingPipelineFeaturesKHR rt{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR, &as};
+				VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &rt};
+				vkGetPhysicalDeviceFeatures2(device, &features);
+				if (!rt.rayTracingPipeline || !as.accelerationStructure || !address.bufferDeviceAddress)
+					return false;
+			}
+			else
+			{
+				VkPhysicalDeviceFeatures features;
+				vkGetPhysicalDeviceFeatures(device, &features);
+				if (!features.geometryShader)
+					return false;
 			}
 
-			// We want a device with a graphics queue.
+			const VkQueueFlags required = rtOnly ? VK_QUEUE_COMPUTE_BIT : VK_QUEUE_GRAPHICS_BIT;
 			const auto queueFamilies = Vulkan::GetEnumerateVector(device, vkGetPhysicalDeviceQueueFamilyProperties);
-			const auto hasGraphicsQueue = std::find_if(queueFamilies.begin(), queueFamilies.end(), [](const VkQueueFamilyProperties& queueFamily)
+			return std::any_of(queueFamilies.begin(), queueFamilies.end(), [required](const VkQueueFamilyProperties& queueFamily)
 			{
-				return queueFamily.queueCount > 0 && queueFamily.queueFlags & VK_QUEUE_GRAPHICS_BIT;
+				return queueFamily.queueCount > 0 && (queueFamily.queueFlags & required);
 			});
-
-			return hasGraphicsQueue != queueFamilies.end();
 		});
 
 		if (result == physicalDevices.end())

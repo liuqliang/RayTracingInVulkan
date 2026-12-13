@@ -280,8 +280,10 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
 		SwapChain().Images()[imageIndex], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 		1, &copyRegion);
 
+#ifndef OFFSCREEN_RENDERING
 	ImageMemoryBarrier::Insert(commandBuffer, SwapChain().Images()[imageIndex], subresourceRange, VK_ACCESS_TRANSFER_WRITE_BIT,
 		0, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+#endif
 }
 
 void Application::CreateBottomLevelStructures(VkCommandBuffer commandBuffer)

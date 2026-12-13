@@ -14,7 +14,7 @@ Sampler::Sampler(const class Device& device, const SamplerConfig& config) :
 	samplerInfo.addressModeU = config.AddressModeU;
 	samplerInfo.addressModeV = config.AddressModeV;
 	samplerInfo.addressModeW = config.AddressModeW;
-	samplerInfo.anisotropyEnable = config.AnisotropyEnable;
+	samplerInfo.anisotropyEnable = config.AnisotropyEnable && !device.IsOffscreenRayTracing();
 	samplerInfo.maxAnisotropy = config.MaxAnisotropy;
 	samplerInfo.borderColor = config.BorderColor;
 	samplerInfo.unnormalizedCoordinates = config.UnnormalizedCoordinates;

@@ -28,7 +28,8 @@ SwapChain::SwapChain(const class Device& device, const VkPresentModeKHR presentM
 		extent,
 		surfaceFormat.format,
 		VK_IMAGE_TILING_OPTIMAL,
-		VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT));
+		VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+		(device.IsOffscreenRayTracing() ? 0 : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)));
 	offscreenImageMemory_.reset(new DeviceMemory(offscreenImage_->AllocateMemory(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)));
 
 	// Use pre-set values for offscreen rendering
