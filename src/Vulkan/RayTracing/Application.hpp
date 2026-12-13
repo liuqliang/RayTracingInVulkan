@@ -39,12 +39,19 @@ namespace Vulkan::RayTracing
 		void DeleteSwapChain() override;
 		void Render(VkCommandBuffer commandBuffer, uint32_t imageIndex) override;
 		void SaveOutputPng(const std::string& path);
+		void PrepareStorageReadback();
+		void SaveStorageReadback(const std::string& directory);
 			   
 	private:
 
 		void CreateBottomLevelStructures(VkCommandBuffer commandBuffer);
 		void CreateTopLevelStructures(VkCommandBuffer commandBuffer);
 		void CreateOutputImage();
+		void RecordStorageReadback(VkCommandBuffer commandBuffer);
+
+		std::unique_ptr<DeviceMemory> readbackMemory_;
+		std::unique_ptr<Buffer> readbackBuffer_;
+		size_t readbackPlaneBytes_ = 0;
 
 		std::unique_ptr<class DeviceProcedures> deviceProcedures_;
 		std::unique_ptr<class RayTracingProperties> rayTracingProperties_;

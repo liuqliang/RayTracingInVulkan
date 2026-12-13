@@ -14,6 +14,7 @@
 #include <cctype>
 #include <ctime>
 #include <filesystem>
+#include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -225,6 +226,15 @@ void RayTracer::DrawFrame()
 	totalNumberOfSamples_ += numberOfSamples_;
 	const bool sampleBudgetReached = totalNumberOfSamples_ >= userSettings_.MaxNumberOfSamples;
 
+	#ifdef OFFSCREEN_RENDERING
+	const char* directory = std::getenv("RAYTRACER_READBACK_DIR");
+	const bool readback = sampleBudgetReached && IsSimulatorRun() && UseRayTracingPipeline() &&
+		directory && *directory;
+	if (readback)
+	{
+		PrepareStorageReadback();
+	}
+	#endif
 	Application::DrawFrame();
 
 	#ifdef OFFSCREEN_RENDERING
@@ -232,10 +242,11 @@ void RayTracer::DrawFrame()
 	{
 		if (IsSimulatorRun())
 		{
-			// In simulator mode, Vulkan-Sim already writes the final SCENE.ppm.
-			// Waiting for the last submitted fence is enough to ensure that frame finished
-			// without taking the more fragile full-device idle + readback path.
 			WaitForLastSubmittedFrame(std::numeric_limits<uint64_t>::max());
+			if (readback)
+			{
+				SaveStorageReadback(directory);
+			}
 		}
 		else
 		{

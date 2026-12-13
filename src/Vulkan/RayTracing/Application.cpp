@@ -22,6 +22,10 @@
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <cstring>
 #include <numeric>
 #include <vector>
 
@@ -250,6 +254,11 @@ void Application::Render(VkCommandBuffer commandBuffer, const uint32_t imageInde
 		extent.width, extent.height, 1);
 	printf("RTV: (%d x %d x 1) SBT raygen %p, miss %p, hit %p, callable %p\n", extent.width, extent.height, &raygenShaderBindingTable, &missShaderBindingTable, &hitShaderBindingTable, &callableShaderBindingTable);
 
+	if (readbackBuffer_)
+	{
+		RecordStorageReadback(commandBuffer);
+	}
+
 	// Acquire output image and swap-chain image for copying.
 	ImageMemoryBarrier::Insert(commandBuffer, outputImage_->Handle(), subresourceRange, 
 		VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
@@ -423,7 +432,7 @@ void Application::CreateOutputImage()
 	const auto format = SwapChain().Format();
 	const auto tiling = VK_IMAGE_TILING_OPTIMAL;
 
-	accumulationImage_.reset(new Image(Device(), extent, VK_FORMAT_R32G32B32A32_SFLOAT, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_STORAGE_BIT));
+	accumulationImage_.reset(new Image(Device(), extent, VK_FORMAT_R32G32B32A32_SFLOAT, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT));
 	accumulationImageMemory_.reset(new DeviceMemory(accumulationImage_->AllocateMemory(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)));
 	accumulationImageView_.reset(new ImageView(Device(), accumulationImage_->Handle(), VK_FORMAT_R32G32B32A32_SFLOAT, VK_IMAGE_ASPECT_COLOR_BIT));
 
@@ -441,6 +450,72 @@ void Application::CreateOutputImage()
 	debugUtils.SetObjectName(outputImageMemory_->Handle(), "Output Image Memory");
 	debugUtils.SetObjectName(outputImageView_->Handle(), "Output ImageView");
 
+}
+
+// Keep both copies in the final render submission. Its fence also protects
+// the staging allocation, so host readback needs no queue-wide idle wait.
+void Application::PrepareStorageReadback()
+{
+	const auto extent = outputImage_->Extent();
+	if (outputImage_->Format() != VK_FORMAT_R32G32B32A32_SFLOAT ||
+		extent.width == 0 || extent.height == 0 ||
+		extent.width > std::numeric_limits<size_t>::max() / 32 / extent.height)
+	{
+		Throw(std::runtime_error("invalid RGBA32F storage readback extent or format"));
+	}
+	readbackPlaneBytes_ = size_t(extent.width) * extent.height * 16;
+	readbackBuffer_ = std::make_unique<Buffer>(Device(), 2 * readbackPlaneBytes_, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+	readbackMemory_ = std::make_unique<DeviceMemory>(readbackBuffer_->AllocateMemory(
+		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT));
+}
+
+void Application::RecordStorageReadback(VkCommandBuffer commandBuffer)
+{
+	const auto extent = outputImage_->Extent();
+	VkMemoryBarrier barrier = {};
+	barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+	barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+	vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR,
+		VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+
+	const VkImage images[] = { accumulationImage_->Handle(), outputImage_->Handle() };
+	for (size_t i = 0; i < 2; ++i)
+	{
+		VkBufferImageCopy region = {};
+		region.bufferOffset = i * readbackPlaneBytes_;
+		region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+		region.imageExtent = { extent.width, extent.height, 1 };
+		vkCmdCopyImageToBuffer(commandBuffer, images[i], VK_IMAGE_LAYOUT_GENERAL,
+			readbackBuffer_->Handle(), 1, &region);
+	}
+	barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+	vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+		VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+}
+
+void Application::SaveStorageReadback(const std::string& directory)
+{
+	const auto extent = outputImage_->Extent();
+	std::filesystem::create_directories(directory);
+	std::vector<uint8_t> bytes(2 * readbackPlaneBytes_);
+	std::memcpy(bytes.data(), readbackMemory_->Map(0, bytes.size()), bytes.size());
+	readbackMemory_->Unmap();
+	readbackBuffer_.reset();
+	readbackMemory_.reset();
+	std::cout << "RT_IMAGE_READBACK completion=fence source=application" << std::endl;
+	for (size_t i = 0; i < 2; ++i)
+	{
+		const auto path = std::filesystem::path(directory) / ("binding-" + std::to_string(i + 1) + ".rgba32f");
+		std::ofstream file;
+		file.exceptions(std::ios::failbit | std::ios::badbit);
+		file.open(path, std::ios::binary);
+		file.write(reinterpret_cast<const char*>(bytes.data() + i * readbackPlaneBytes_), readbackPlaneBytes_);
+		file.close();
+		std::cout << "RT_IMAGE_READBACK binding=" << i + 1 << " format=RGBA32F width=" << extent.width
+			<< " height=" << extent.height << " bytes=" << readbackPlaneBytes_ << std::endl;
+	}
 }
 
 void Application::SaveOutputPng(const std::string& path)
