@@ -499,8 +499,9 @@ void Application::SaveStorageReadback(const std::string& directory)
 {
 	const auto extent = outputImage_->Extent();
 	std::filesystem::create_directories(directory);
-	std::vector<uint8_t> bytes(2 * readbackPlaneBytes_);
-	std::memcpy(bytes.data(), readbackMemory_->Map(0, bytes.size()), bytes.size());
+	const auto totalBytes = 2 * readbackPlaneBytes_;
+	std::vector<float> pixels(totalBytes / sizeof(float));
+	std::memcpy(pixels.data(), readbackMemory_->Map(0, totalBytes), totalBytes);
 	readbackMemory_->Unmap();
 	readbackBuffer_.reset();
 	readbackMemory_.reset();
@@ -511,11 +512,23 @@ void Application::SaveStorageReadback(const std::string& directory)
 		std::ofstream file;
 		file.exceptions(std::ios::failbit | std::ios::badbit);
 		file.open(path, std::ios::binary);
-		file.write(reinterpret_cast<const char*>(bytes.data() + i * readbackPlaneBytes_), readbackPlaneBytes_);
+		file.write(reinterpret_cast<const char*>(pixels.data()) + i * readbackPlaneBytes_, readbackPlaneBytes_);
 		file.close();
 		std::cout << "RT_IMAGE_READBACK binding=" << i + 1 << " format=RGBA32F width=" << extent.width
 			<< " height=" << extent.height << " bytes=" << readbackPlaneBytes_ << std::endl;
 	}
+
+	const float* output = pixels.data() + readbackPlaneBytes_ / sizeof(float);
+	std::vector<uint8_t> rgba(readbackPlaneBytes_ / sizeof(float));
+	for (size_t i = 0; i < rgba.size(); i += 4)
+	{
+		rgba[i] = FloatToByte(output[i]);
+		rgba[i + 1] = FloatToByte(output[i + 1]);
+		rgba[i + 2] = FloatToByte(output[i + 2]);
+		rgba[i + 3] = 255;
+	}
+	Utilities::WritePng((std::filesystem::path(directory) / "SCENE.png").string(),
+		extent.width, extent.height, rgba);
 }
 
 void Application::SaveOutputPng(const std::string& path)

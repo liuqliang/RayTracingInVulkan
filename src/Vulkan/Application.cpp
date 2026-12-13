@@ -114,6 +114,11 @@ void Application::Run()
 
 bool Application::IsSimulatorRun() const
 {
+	if (const char* mode = std::getenv("RAYTRACER_RUN_MODE"))
+	{
+		return std::string(mode) == "sim";
+	}
+	// Older launchers only advertised their PTX loader override.
 	const char* usePtxFile = std::getenv("PTX_SIM_USE_PTX_FILE");
 	return usePtxFile != nullptr && usePtxFile[0] != '\0';
 }
