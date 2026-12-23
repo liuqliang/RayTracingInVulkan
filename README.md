@@ -16,6 +16,15 @@ Traces primary rays according to `--samples`, then shoots `--shadow-rays` number
 Applies alpha-masking using model textures in the Anyhit shader. Only intersection points that hits opaque textures are accepted. 
 
 ### Included Scenes
+
+The pristine renderer reads the same LumiBench files as the current renderer.
+In a Graphics-Architecture checkout, `Scenes` links to
+`Simulator/RayTracingInVulkan/Scenes`. Initialize both renderer submodules
+before running this baseline. The expected Git tree for the shared data is
+`dde28dcf22743ad22669f525cb9f1a5db67d2355`.
+For a standalone checkout, preserve the same relative layout or supply this
+scene tree at the target of the `Scenes` link.
+
 Scenes from LumiBench can be accessed with the following scene numbers:
 
 - `1` Ray Tracing In One Weekend (WKND)
